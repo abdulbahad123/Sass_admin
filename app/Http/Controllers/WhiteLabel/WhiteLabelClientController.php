@@ -22,9 +22,6 @@ class WhiteLabelClientController extends Controller
             return redirect()->route('whitelabel.dashboard')->with('error', 'Agency profile not found.');
         }
 
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $agencySlug = str_replace('-', '_', strtolower($agency->slug ?? 'ysquare'));
-
         $agencyProducts = DB::table('agency_products')
             ->join('products', 'products.id', '=', 'agency_products.product_id')
             ->where('agency_products.agency_id', $agency->id ?? 0)
@@ -39,7 +36,7 @@ class WhiteLabelClientController extends Controller
                     'product_id'   => $p->id,
                     'product_name' => $p->name,
                     'product_slug' => $p->slug,
-                    'db_name'      => "{$cpanelUser}_ps_{$agencySlug}_{$p->slug}",
+                    'db_name'      => \App\Services\DatabaseProvisioningService::buildAgencyProductDbName($agency, (string) $p->slug),
                 ]);
             }
         }
@@ -51,13 +48,11 @@ class WhiteLabelClientController extends Controller
             $prodName = $ap->product_name ?? 'Launchshop';
             $prodSlug = $ap->product_slug ?? 'launchshop';
 
-            $dbCandidates = array_unique(array_filter([
-                $ap->db_name ?? null,
-                "{$cpanelUser}_ps_{$agencySlug}_{$prodSlug}",
-                "{$cpanelUser}_ps_{$agencySlug}_launchshop",
-                "nooryak_ps_{$agencySlug}_{$prodSlug}",
-                "nooryak_ps_{$agencySlug}_launchshop",
-            ]));
+            $dbCandidates = \App\Services\DatabaseProvisioningService::candidateAgencyDatabases(
+                $agency,
+                (string) $prodSlug,
+                $ap->db_name ?? null
+            );
 
             $foundDb = null;
             foreach ($dbCandidates as $cand) {

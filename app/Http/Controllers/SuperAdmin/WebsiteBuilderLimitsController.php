@@ -135,7 +135,7 @@ class WebsiteBuilderLimitsController extends Controller
     private function syncDefaultsToLaunchshopDb(int $services, int $portfolio, int $blogs)
     {
         try {
-            $launchshopDb = env('LAUNCHSHOP_DB', 'nooryak_launchshopp');
+            $launchshopDb = \App\Services\DatabaseProvisioningService::defaultLaunchshopDbName();
             DB::statement("UPDATE `{$launchshopDb}`.`wb_landing_settings` SET 
                 `default_services_limit` = ?,
                 `default_portfolio_limit` = ?,
@@ -149,7 +149,7 @@ class WebsiteBuilderLimitsController extends Controller
     private function syncAgencyLimitsToLaunchshopDb(Agency $agency, array $limits)
     {
         try {
-            $launchshopDb = env('LAUNCHSHOP_DB', 'nooryak_launchshopp');
+            $launchshopDb = \App\Services\DatabaseProvisioningService::defaultLaunchshopDbName();
             DB::statement("UPDATE `{$launchshopDb}`.`wb_customers` SET 
                 `extra_services_limit` = ?,
                 `extra_portfolio_limit` = ?,

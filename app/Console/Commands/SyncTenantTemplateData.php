@@ -47,9 +47,11 @@ class SyncTenantTemplateData extends Command
             $this->warn("Could not query agency_products: " . $e->getMessage());
         }
 
-        // 2. INFORMATION_SCHEMA attempt
+        // 2. INFORMATION_SCHEMA attempt filtered by current environment prefix when available
         try {
-            $dbs = DB::select("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME LIKE '%_ps_%'");
+            $cpanelUser = DatabaseProvisioningService::resolveCpanelUser();
+            $likePattern = $cpanelUser !== '' ? "{$cpanelUser}_ps_%" : '%_ps_%';
+            $dbs = DB::select("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME LIKE ?", [$likePattern]);
             if (!empty($dbs)) {
                 foreach ($dbs as $row) {
                     $targetDbs[] = $row->SCHEMA_NAME;
@@ -59,12 +61,7 @@ class SyncTenantTemplateData extends Command
             // ignore
         }
 
-        // 3. Fallback standard DB names
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $targetDbs[] = "{$cpanelUser}_ps_ysquare_launchshop";
-        $targetDbs[] = "nooryak_ps_ysquare_launchshop";
-
-        $targetDbs = array_unique(array_filter($targetDbs));
+        $targetDbs = array_values(array_unique(array_filter($targetDbs)));
 
         if (empty($targetDbs)) {
             $this->warn("No tenant databases found.");

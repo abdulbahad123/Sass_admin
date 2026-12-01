@@ -20,6 +20,178 @@ class DatabaseProvisioningService
     protected array $workingCredentials = [];
 
     /**
+     * Normalize an agency slug/name for MySQL database naming.
+     */
+    public static function normalizeAgencySlug(Agency $agency): string
+    {
+        $rawAgencyName = !empty($agency->slug) ? $agency->slug : ($agency->name ?? 'agency');
+        $cleanAgencyName = preg_replace('/\.(in|com|org|net|co\.in|top|dev)$/i', '', strtolower(trim((string) $rawAgencyName)));
+        $cleanAgencyName = preg_replace('/^(www|app|checkout|launchshop)\./i', '', (string) $cleanAgencyName);
+        $cleanAgencySlug = str_replace('-', '_', Str::slug((string) $cleanAgencyName));
+        $cleanAgencySlug = preg_replace('/[^a-z0-9_]/', '', (string) $cleanAgencySlug);
+
+        return $cleanAgencySlug !== '' ? $cleanAgencySlug : 'agency';
+    }
+
+    /**
+     * Normalize a product slug into the short DB suffix used for tenant databases.
+     */
+    public static function normalizeProductSuffix(string $productSlug): string
+    {
+        $slug = strtolower(trim($productSlug));
+        $isWb = in_array($slug, ['website-builder', 'websitebuilder', 'webbuild'], true);
+        $isWa = in_array($slug, ['whatsappbulk', 'whatsapp-bulk', 'whatsapp', 'whatautomation', 'whatsapp-automation'], true);
+
+        return $isWa ? 'whatsapp' : ($isWb ? 'webbuild' : 'launchshop');
+    }
+
+    /**
+     * Read a cPanel/provisioning setting from config (backed by .env).
+     */
+    protected static function cpanelConfig(string $key, mixed $default = null): mixed
+    {
+        $val = config("services.cpanel.{$key}");
+        if ($val !== null && $val !== '') {
+            return $val;
+        }
+
+        return $default;
+    }
+
+    /**
+     * Resolve the active cPanel account username / database prefix dynamically from config/.env.
+     */
+    public static function resolveCpanelUser(): string
+    {
+        $configured = trim((string) self::cpanelConfig('user', ''));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        // Infer account prefix from configured DB_USERNAME or DB_DATABASE on cPanel (e.g. "saasreselling_saasadmin" -> "saasreselling")
+        foreach ([config('database.connections.mysql.username'), config('database.connections.mysql.database')] as $candidate) {
+            $candidate = trim((string) $candidate);
+            if ($candidate === '' || in_array(strtolower($candidate), ['root', 'sass_admin', 'laravel', 'forge'], true)) {
+                continue;
+            }
+            if (str_contains($candidate, '_')) {
+                $prefix = substr($candidate, 0, strpos($candidate, '_'));
+                if ($prefix !== '' && !in_array(strtolower($prefix), ['sass', 'nooryak_test'], true)) {
+                    return $prefix;
+                }
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Prefix a database/object name with `<CPANEL_USER>_` and clamp to MySQL's 64-character limit.
+     */
+    public static function prefixDatabaseName(string $suffix, ?string $cpanelUser = null): string
+    {
+        $prefix = $cpanelUser ?? self::resolveCpanelUser();
+        $cleanSuffix = ltrim($suffix, '_');
+        if ($prefix !== '' && str_starts_with($cleanSuffix, $prefix . '_')) {
+            $full = $cleanSuffix;
+        } else {
+            $full = $prefix !== '' ? "{$prefix}_{$cleanSuffix}" : $cleanSuffix;
+        }
+
+        if (strlen($full) <= 63) {
+            return $full;
+        }
+
+        $hash = substr(md5($full), 0, 4);
+        return substr($full, 0, 58) . '_' . $hash;
+    }
+
+    /**
+     * Build the deterministic tenant database name for an agency + product pair (<= 63 chars).
+     */
+    public static function buildAgencyProductDbName(Agency $agency, string $productSlug): string
+    {
+        $cpanelUser = self::resolveCpanelUser();
+        $cleanAgencySlug = self::normalizeAgencySlug($agency);
+        $cleanProductSlug = self::normalizeProductSuffix($productSlug);
+        $prefixPart = $cpanelUser !== '' ? "{$cpanelUser}_ps_" : 'ps_';
+        $suffixPart = "_{$cleanProductSlug}";
+
+        $maxSlugLen = 63 - strlen($prefixPart) - strlen($suffixPart);
+        if (strlen($cleanAgencySlug) > $maxSlugLen && $maxSlugLen > 6) {
+            $hash = substr(md5($cleanAgencySlug), 0, 4);
+            $cleanAgencySlug = rtrim(substr($cleanAgencySlug, 0, $maxSlugLen - 5), '_') . '_' . $hash;
+        }
+
+        return "{$prefixPart}{$cleanAgencySlug}{$suffixPart}";
+    }
+
+    /**
+     * Resolve the configured main Launchshop database name from .env/config.
+     */
+    public static function defaultLaunchshopDbName(): string
+    {
+        $configured = trim((string) self::cpanelConfig('launchshop_main_db', ''));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        $cpanelUser = self::resolveCpanelUser();
+        return $cpanelUser !== '' ? "{$cpanelUser}_launchshop" : (string) config('database.connections.mysql.database', 'launchshop');
+    }
+
+    /**
+     * Resolve the configured main WhatsApp automation database name from .env/config.
+     */
+    public static function defaultWhatsappDbName(): string
+    {
+        $configured = trim((string) self::cpanelConfig('whatsapp_db', ''));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        $cpanelUser = self::resolveCpanelUser();
+        return $cpanelUser !== '' ? "{$cpanelUser}_whatautomation" : 'whatautomation';
+    }
+
+    /**
+     * Build ordered list of candidate database names for an agency + optional product slug
+     * dynamically from .env/config without hardcoded legacy tenant prefixes.
+     *
+     * @return list<string>
+     */
+    public static function candidateAgencyDatabases(Agency $agency, ?string $productSlug = null, ?string $explicitDbName = null): array
+    {
+        $cpanelUser = self::resolveCpanelUser();
+        $slug = self::normalizeAgencySlug($agency);
+        $prefix = $cpanelUser !== '' ? "{$cpanelUser}_" : '';
+
+        $candidates = [];
+        if (!empty($explicitDbName)) {
+            $candidates[] = $explicitDbName;
+        }
+
+        if ($productSlug !== null && $productSlug !== '') {
+            $candidates[] = self::buildAgencyProductDbName($agency, $productSlug);
+            $cleanProd = str_replace('-', '_', strtolower(trim($productSlug)));
+            $rawProd = strtolower(trim($productSlug));
+            $candidates[] = "{$prefix}ps_{$slug}_{$rawProd}";
+            $candidates[] = "{$prefix}ps_{$slug}_{$cleanProd}";
+        }
+
+        $candidates[] = self::buildAgencyProductDbName($agency, 'launchshop');
+        $candidates[] = self::buildAgencyProductDbName($agency, 'website-builder');
+        $candidates[] = self::buildAgencyProductDbName($agency, 'whatsappbulk');
+        $candidates[] = "{$prefix}ps_{$slug}_launchshop";
+        $candidates[] = "{$prefix}ps_{$slug}_websitebuilder";
+        $candidates[] = "{$prefix}ps_{$slug}_website_builder";
+        $candidates[] = "{$prefix}ps_{$slug}_whatsappbulk";
+        $candidates[] = "{$prefix}ps_{$slug}_whatsapp_bulk";
+
+        return array_values(array_unique(array_filter($candidates)));
+    }
+
+    /**
      * Create a dynamic database for an agency + product pair.
      */
     public function provisionDatabaseForAgencyProduct(Agency $agency, Product $product): ?string
@@ -29,43 +201,28 @@ class DatabaseProvisioningService
 
         // Skip only for internal system super_admin if no custom agency domain is set
         if ($agency->type === 'super_admin' && empty($agency->custom_domain)) {
-            return env('LAUNCHSHOP_MAIN_DB', env('CPANEL_USER', 'nooryak') . '_launchshop');
+            return self::defaultLaunchshopDbName();
         }
 
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        
-        // Derive clean agency slug (strip domain extensions like .in, .com so agency.in -> agency)
-        $rawAgencyName = !empty($agency->slug) ? $agency->slug : ($agency->name ?? 'agency');
-        $cleanAgencyName = preg_replace('/\.(in|com|org|net|co\.in|top|dev)$/i', '', strtolower(trim($rawAgencyName)));
-        $cleanAgencyName = preg_replace('/^(www|app|checkout|launchshop)\./i', '', $cleanAgencyName);
-        $cleanAgencySlug = str_replace('-', '_', Str::slug($cleanAgencyName));
-        $cleanAgencySlug = preg_replace('/[^a-z0-9_]/', '', $cleanAgencySlug);
-
-        // Standardized product suffix: launchshop, webbuild, or whatsapp
         $productSlug = strtolower($product->slug ?? $product->name ?? 'launchshop');
-        $isWb = in_array($productSlug, ['website-builder', 'websitebuilder', 'webbuild']);
-        $isWa = in_array($productSlug, ['whatsappbulk', 'whatsapp-bulk', 'whatsapp', 'whatautomation', 'whatsapp-automation']);
-        $cleanProductSlug = $isWa ? 'whatsapp' : ($isWb ? 'webbuild' : 'launchshop');
-
-        $dbName = "{$cpanelUser}_ps_{$cleanAgencySlug}_{$cleanProductSlug}";
+        $dbName = self::buildAgencyProductDbName($agency, $productSlug);
 
         $this->createDatabase($dbName);
 
-        // Import Launchshop tables into the newly created database
+        // Import product tables into the newly created database
         $this->seedFreshProductSchema($dbName, $productSlug);
 
         return $dbName;
     }
 
     /**
-     * Create & seed the main platform WhatsApp Bulk database (nooryak_whatautomation).
+     * Create & seed the main platform WhatsApp Bulk database (<CPANEL_USER>_whatautomation).
      */
     public function provisionMainWhatsappDatabase(): string
     {
         @set_time_limit(0);
         @ini_set('memory_limit', '512M');
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $dbName = "{$cpanelUser}_whatautomation";
+        $dbName = self::defaultWhatsappDbName();
 
         $this->createDatabase($dbName);
         $this->seedFreshProductSchema($dbName, 'whatsappbulk');
@@ -86,7 +243,7 @@ class DatabaseProvisioningService
             throw new RuntimeException("SQL template for product '{$productSlug}' was not found. Place it in database/schema/");
         }
 
-        // The SaaS MySQL user (bazaarwa_sass_admindb) is not auto-linked to new DBs.
+        // The app MySQL user in .env is not auto-linked to newly created cPanel DBs.
         $this->grantAppUserOnDatabase($dbName);
         $this->waitForTenantConnection($dbName);
 
@@ -237,26 +394,25 @@ class DatabaseProvisioningService
      * These template users ARE the "themes" shown on the /templates page.
      * Every new agency DB must have them so theme previews work immediately.
      *
-     * Requires in Sass_admin .env:
-     *   LAUNCHSHOP_MAIN_DB=bazaarwa_launchshop
-     *   LAUNCHSHOP_MAIN_DB_USER=bazaarwa_launchshop
-     *   LAUNCHSHOP_MAIN_DB_PASS=<password>
+     * Optional .env overrides:
+     *   LAUNCHSHOP_MAIN_DB=<main_launchshop_db>
+     *   LAUNCHSHOP_MAIN_DB_USER=<mysql_user>
+     *   LAUNCHSHOP_MAIN_DB_PASS=<mysql_password>
      */
     protected function seedTemplateUsersFromMainDb(string $targetDbName): void
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $mainDb   = env('LAUNCHSHOP_MAIN_DB', "{$cpanelUser}_launchshop");
-        $mainUser = env('LAUNCHSHOP_MAIN_DB_USER', env('DB_USERNAME'));
-        $mainPass = env('LAUNCHSHOP_MAIN_DB_PASS', env('DB_PASSWORD', ''));
-        $host     = env('DB_HOST', '127.0.0.1');
-        $port     = env('DB_PORT', '3306');
+        $mainDb   = self::defaultLaunchshopDbName();
+        $mainUser = (string) self::cpanelConfig('launchshop_main_db_user', config('database.connections.mysql.username', ''));
+        $mainPass = (string) self::cpanelConfig('launchshop_main_db_pass', config('database.connections.mysql.password', ''));
+        $host     = (string) config('database.connections.mysql.host', '127.0.0.1');
+        $port     = (string) config('database.connections.mysql.port', '3306');
 
-        if (!$mainUser) {
-            Log::info("seedTemplateUsers: LAUNCHSHOP_MAIN_DB_USER not set in .env — skipping template seeding.");
+        if ($mainUser === '' || $mainDb === '') {
+            Log::info('seedTemplateUsers: Main Launchshop DB or user not configured — skipping template seeding.');
             return;
         }
 
-        // Connect to main launchshop DB as its own user
+        // Connect to main launchshop DB as its configured user
         try {
             $dsn    = "mysql:host={$host};port={$port};dbname={$mainDb};charset=utf8mb4";
             $srcPdo = new \PDO($dsn, $mainUser, $mainPass, [
@@ -269,16 +425,16 @@ class DatabaseProvisioningService
             return;
         }
 
-        // Connect to the newly created agency DB
+        // Connect to the newly created agency DB using dynamically resolved credentials
         $workingCreds = $this->workingCredentials[$targetDbName] ?? null;
         $targetUsersToTry = [];
         if ($workingCreds) {
             $targetUsersToTry[] = [$workingCreds['user'], $workingCreds['pass']];
         }
         $targetUsersToTry[] = [$mainUser, $mainPass];
-        $targetUsersToTry[] = [env('DB_USERNAME'), env('DB_PASSWORD', '')];
-        $targetUsersToTry[] = [env('DB_USERNAME_admin'), env('DB_PASSWORD_admin', '')];
-        $targetUsersToTry[] = [env('CPANEL_USER', 'nooryak'), env('DB_PASSWORD', '')];
+        foreach ($this->getCandidateDbCredentials() as $cred) {
+            $targetUsersToTry[] = [$cred['user'], $cred['pass']];
+        }
 
         $tgtPdo = null;
         foreach ($targetUsersToTry as [$u, $p]) {
@@ -470,14 +626,19 @@ class DatabaseProvisioningService
 
         foreach ($uapiBins as $bin) {
             try {
-                $cmd = sprintf('%s %s %s%s 2>&1', $bin, escapeshellarg($module), escapeshellarg($function), $paramStr);
+                $cmd = sprintf('%s --output=json %s %s%s 2>&1', $bin, escapeshellarg($module), escapeshellarg($function), $paramStr);
                 $output = [];
                 $returnCode = -1;
                 @\exec($cmd, $output, $returnCode);
 
+                $rawOut = trim(implode("\n", $output ?? []));
                 if ($returnCode === 0) {
-                    Log::info("cPanel CLI ({$bin} {$module} {$function}) succeeded: " . implode(' ', array_slice($output ?? [], 0, 8)));
-                    return true;
+                    $parsed = $this->parseCpanelUapiJson($rawOut);
+                    if ($parsed === null || $parsed['ok']) {
+                        Log::info("cPanel CLI ({$bin} {$module} {$function}) succeeded: " . substr($rawOut, 0, 240));
+                        return true;
+                    }
+                    Log::warning("cPanel CLI ({$bin} {$module} {$function}) returned error: " . ($parsed['error'] ?? $rawOut));
                 }
             } catch (Throwable $e) {
                 // Try next binary
@@ -489,30 +650,61 @@ class DatabaseProvisioningService
 
     protected function createDatabase(string $dbName): void
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $dbSuffix = str_starts_with($dbName, $cpanelUser . '_') ? substr($dbName, strlen($cpanelUser) + 1) : $dbName;
+        $cpanelUser = self::resolveCpanelUser();
+        $dbSuffix = ($cpanelUser !== '' && str_starts_with($dbName, $cpanelUser . '_'))
+            ? substr($dbName, strlen($cpanelUser) + 1)
+            : $dbName;
 
-        // Try cPanel CLI with both suffix and full name
-        foreach (array_unique([$dbSuffix, $dbName]) as $nameToCreate) {
-            $this->runCpanelCli('Mysql', 'create_database', ['name' => $nameToCreate]);
-        }
+        // cPanel UAPI Mysql::create_database expects full "<cpanelUser>_<name>" when CPANEL_USER is set.
+        $candidateNames = $cpanelUser !== ''
+            ? array_values(array_unique([$dbName, $dbSuffix]))
+            : [$dbName];
 
-        // Try cPanel HTTP UAPI with both suffix and full name
-        foreach (array_unique([$dbSuffix, $dbName]) as $nameToCreate) {
-            try {
-                $res1 = $this->cpanelMysqlRequest('create_database', ['name' => $nameToCreate]);
-                if ($res1) {
-                    Log::info("cPanel UAPI create_database ({$nameToCreate}) response: " . $res1);
-                }
-            } catch (Throwable $ex) {
-                Log::error("cPanel HTTP UAPI create_database error for {$nameToCreate}: " . $ex->getMessage());
+        $cliCreated = false;
+        $cpanelCreated = false;
+        $directCreated = false;
+        $cpanelErrors = [];
+        $directError = null;
+
+        // 1. Try local cPanel CLI uapi binary when running directly on the cPanel host
+        foreach ($candidateNames as $nameToCreate) {
+            if ($this->runCpanelCli('Mysql', 'create_database', ['name' => $nameToCreate])) {
+                $cliCreated = true;
+                break;
             }
         }
 
+        // 2. Try cPanel UAPI over HTTP/HTTPS using CPANEL_* credentials from .env
+        foreach ($candidateNames as $nameToCreate) {
+            $res = $this->cpanelMysqlRequestResult('create_database', ['name' => $nameToCreate]);
+            if ($res['ok']) {
+                $cpanelCreated = true;
+                Log::info("cPanel UAPI create_database ({$nameToCreate}) succeeded via {$res['url']}");
+                break;
+            }
+            if (!empty($res['error'])) {
+                $cpanelErrors[] = "{$nameToCreate}: {$res['error']}";
+            }
+        }
+
+        // 3. Direct SQL CREATE DATABASE (works on local XAMPP/VPS or if MySQL user has CREATE privilege)
         try {
             DB::statement("CREATE DATABASE IF NOT EXISTS `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;");
+            $directCreated = true;
         } catch (Throwable $e) {
-            Log::info('Direct CREATE DATABASE failed: '.$e->getMessage().'. Attempting cPanel UAPI HTTP API...');
+            $directError = $e->getMessage();
+            Log::info('Direct CREATE DATABASE notice: ' . $directError);
+        }
+
+        if (!$cliCreated && !$cpanelCreated && !$directCreated) {
+            $cpanelConfigured = $this->hasCpanelCredentials();
+            $hint = $cpanelConfigured
+                ? 'cPanel UAPI error: ' . ($cpanelErrors ? implode(' | ', $cpanelErrors) : 'Unreachable or denied')
+                : 'CPANEL_HOST / CPANEL_USER / CPANEL_API_TOKEN (or CPANEL_PASSWORD) are not configured in .env';
+
+            throw new RuntimeException(
+                "Could not create database '{$dbName}'. {$hint}" . ($directError ? " | MySQL: {$directError}" : '')
+            );
         }
 
         $this->grantAppUserOnDatabase($dbName);
@@ -524,8 +716,10 @@ class DatabaseProvisioningService
     public function dropDatabase(string $dbName): bool
     {
         $dropped = false;
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $dbSuffix = str_starts_with($dbName, $cpanelUser . '_') ? substr($dbName, strlen($cpanelUser) + 1) : $dbName;
+        $cpanelUser = self::resolveCpanelUser();
+        $dbSuffix = ($cpanelUser !== '' && str_starts_with($dbName, $cpanelUser . '_'))
+            ? substr($dbName, strlen($cpanelUser) + 1)
+            : $dbName;
 
         // 1. Direct MySQL DROP DATABASE
         try {
@@ -536,23 +730,25 @@ class DatabaseProvisioningService
             Log::warning("Direct DROP DATABASE for {$dbName} notice: " . $e->getMessage());
         }
 
+        $candidateNames = $cpanelUser !== ''
+            ? array_values(array_unique([$dbName, $dbSuffix]))
+            : [$dbName];
+
         // 2. cPanel CLI delete_database
-        foreach (array_unique([$dbSuffix, $dbName]) as $nameToDelete) {
-            try {
-                $this->runCpanelCli('Mysql', 'delete_database', ['name' => $nameToDelete]);
-            } catch (\Throwable $ex) {}
+        foreach ($candidateNames as $nameToDelete) {
+            if ($this->runCpanelCli('Mysql', 'delete_database', ['name' => $nameToDelete])) {
+                $dropped = true;
+                break;
+            }
         }
 
         // 3. cPanel HTTP UAPI delete_database
-        foreach (array_unique([$dbSuffix, $dbName]) as $nameToDelete) {
-            try {
-                $res = $this->cpanelMysqlRequest('delete_database', ['name' => $nameToDelete]);
-                if ($res) {
-                    $dropped = true;
-                    Log::info("cPanel UAPI delete_database ({$nameToDelete}) response: " . $res);
-                }
-            } catch (\Throwable $ex) {
-                Log::warning("cPanel HTTP UAPI delete_database warning for {$nameToDelete}: " . $ex->getMessage());
+        foreach ($candidateNames as $nameToDelete) {
+            $res = $this->cpanelMysqlRequestResult('delete_database', ['name' => $nameToDelete]);
+            if ($res['ok']) {
+                $dropped = true;
+                Log::info("cPanel UAPI delete_database ({$nameToDelete}) succeeded via {$res['url']}");
+                break;
             }
         }
 
@@ -564,13 +760,7 @@ class DatabaseProvisioningService
      */
     public function dropAgencyDatabases(Agency $agency): array
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $rawAgencyName = !empty($agency->slug) ? $agency->slug : ($agency->name ?? 'agency');
-        $cleanAgencyName = preg_replace('/\.(in|com|org|net|co\.in|top|dev)$/i', '', strtolower(trim($rawAgencyName)));
-        $cleanAgencyName = preg_replace('/^(www|app|checkout|launchshop)\./i', '', $cleanAgencyName);
-        $cleanAgencySlug = str_replace('-', '_', Str::slug($cleanAgencyName));
-        $cleanAgencySlug = preg_replace('/[^a-z0-9_]/', '', $cleanAgencySlug);
-
+        $cleanAgencySlug = self::normalizeAgencySlug($agency);
         $dbsToDrop = [];
 
         // 1. From agency_products pivot table
@@ -586,11 +776,11 @@ class DatabaseProvisioningService
             }
         } catch (\Throwable $e) {}
 
-        // 2. Standard convention database names
+        // 2. Standard convention database names using current .env cPanel prefix
         if (!empty($cleanAgencySlug)) {
-            $dbsToDrop[] = "{$cpanelUser}_ps_{$cleanAgencySlug}_launchshop";
-            $dbsToDrop[] = "{$cpanelUser}_ps_{$cleanAgencySlug}_webbuild";
-            $dbsToDrop[] = "{$cpanelUser}_ps_{$cleanAgencySlug}_whatsapp";
+            $dbsToDrop[] = self::buildAgencyProductDbName($agency, 'launchshop');
+            $dbsToDrop[] = self::buildAgencyProductDbName($agency, 'website-builder');
+            $dbsToDrop[] = self::buildAgencyProductDbName($agency, 'whatsappbulk');
         }
 
         $dbsToDrop = array_values(array_unique(array_filter($dbsToDrop)));
@@ -606,142 +796,217 @@ class DatabaseProvisioningService
 
     /**
      * cPanel creates the empty DB under the account, but Laravel connects as
-     * DB_USERNAME (e.g. bazaarwa_sass_admindb). That user must be assigned
-     * ALL PRIVILEGES on the new database or import fails with SQLSTATE 1044.
+     * DB_USERNAME from .env. Assign ALL PRIVILEGES on the new database via cPanel UAPI/CLI/SQL.
      */
     protected function grantAppUserOnDatabase(string $dbName): void
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $dbSuffix = str_starts_with($dbName, $cpanelUser . '_') ? substr($dbName, strlen($cpanelUser) + 1) : $dbName;
+        $cpanelUser = self::resolveCpanelUser();
         $dbUsers = $this->mysqlUsersToGrant();
 
         foreach ($dbUsers as $dbUser) {
-            $userSuffix = str_starts_with($dbUser, $cpanelUser . '_') ? substr($dbUser, strlen($cpanelUser) + 1) : $dbUser;
-
-            // 1. Try direct MySQL GRANT queries first (works if user has GRANT privileges)
+            // 1. Try direct MySQL GRANT queries first (works on local MySQL or if user has GRANT OPTION)
             foreach (['localhost', '127.0.0.1', '%'] as $host) {
                 try {
                     DB::statement("GRANT ALL PRIVILEGES ON `{$dbName}`.* TO '{$dbUser}'@'{$host}'");
-                    @DB::statement("FLUSH PRIVILEGES");
+                    @DB::statement('FLUSH PRIVILEGES');
                 } catch (Throwable $e) {
-                    // Ignored - web user may not have GRANT OPTION in cPanel
+                    // Expected on shared cPanel where web user lacks GRANT OPTION
                 }
             }
 
-            // 2. Try cPanel CLI command: add user to database & set privileges (trying both full & suffix names)
-            foreach (array_unique([$dbName, $dbSuffix]) as $d) {
-                foreach (array_unique([$dbUser, $userSuffix]) as $u) {
-                    $this->runCpanelCli('Mysql', 'add_user_to_database', [
-                        'user' => $u,
-                        'database' => $d,
-                    ]);
-                    $this->runCpanelCli('Mysql', 'set_privileges_on_database', [
-                        'user' => $u,
-                        'database' => $d,
-                        'privileges' => 'ALL PRIVILEGES',
-                    ]);
+            // On cPanel, skip bare 'root' user when invoking UAPI/CLI
+            if ($cpanelUser !== '' && strtolower($dbUser) === 'root') {
+                continue;
+            }
 
-                    try {
-                        $this->cpanelMysqlRequest('add_user_to_database', [
-                            'user' => $u,
-                            'database' => $d,
-                        ]);
-                        $res = $this->cpanelMysqlRequest('set_privileges_on_database', [
-                            'user' => $u,
-                            'database' => $d,
-                            'privileges' => 'ALL PRIVILEGES',
-                        ]);
-                        if ($res) {
-                            Log::info("cPanel UAPI grant {$u} on {$d}: {$res}");
-                        }
-                    } catch (Throwable $ex) {
-                        Log::error("cPanel grant failed for {$u} on {$d}: ".$ex->getMessage());
-                    }
-                }
+            $uapiUser = $cpanelUser !== '' && !str_starts_with($dbUser, $cpanelUser . '_') && $dbUser !== $cpanelUser
+                ? "{$cpanelUser}_{$dbUser}"
+                : $dbUser;
+
+            // 2. Try cPanel CLI command
+            $cliGranted = $this->runCpanelCli('Mysql', 'set_privileges_on_database', [
+                'user' => $uapiUser,
+                'database' => $dbName,
+                'privileges' => 'ALL PRIVILEGES',
+            ]);
+
+            if ($cliGranted) {
+                continue;
+            }
+
+            // 3. Try cPanel HTTP UAPI set_privileges_on_database (cPanel UAPI expects full prefixed user + db)
+            $res = $this->cpanelMysqlRequestResult('set_privileges_on_database', [
+                'user' => $uapiUser,
+                'database' => $dbName,
+                'privileges' => 'ALL PRIVILEGES',
+            ]);
+
+            if ($res['ok']) {
+                Log::info("cPanel UAPI set_privileges_on_database granted '{$uapiUser}' on '{$dbName}'");
+            } elseif (!empty($res['error'])) {
+                Log::warning("cPanel UAPI grant warning for '{$uapiUser}' on '{$dbName}': {$res['error']}");
             }
         }
     }
 
     /**
+     * Collect MySQL usernames dynamically from config/.env (never hardcoded tenant names).
+     *
      * @return list<string>
      */
     protected function mysqlUsersToGrant(): array
     {
-        $cpanelUser     = env('CPANEL_USER', 'nooryak');
-        $appUser        = (string) config('database.connections.mysql.username');
-        $launchshopUser = env('LAUNCHSHOP_MAIN_DB_USER', env('DB_USERNAME', "{$cpanelUser}_launchshop"));
+        $extraUsers = (array) self::cpanelConfig('grant_users', []);
 
-        $users = array_filter([
-            $appUser,
-            $launchshopUser,
-            env('DB_USERNAME'),
-            env('DB_USERNAME_admin'),
-            "{$cpanelUser}_launchshop",
-            "{$cpanelUser}_productdbuser",
-            "{$cpanelUser}_launchshopdevuser",
-            "{$cpanelUser}_sassadmindbuser",
-            "{$cpanelUser}_sass_admindb",
-            'nooryak_launchshop',
-            'nooryak_productdbuser',
-            'nooryak_launchshopdevuser',
-            'nooryak_sassadmindbuser',
-            'nooryak_sass_admindb',
-            env('CPANEL_DB_USER'),
-            $cpanelUser,
-        ]);
+        $users = array_merge([
+            (string) config('database.connections.mysql.username', ''),
+            (string) self::cpanelConfig('launchshop_main_db_user', ''),
+            (string) self::cpanelConfig('admin_db_user', ''),
+            (string) self::cpanelConfig('db_user', ''),
+        ], $extraUsers);
 
-        // cPanel sometimes wants the suffix after account_ (sass_admindb)
-        foreach ([$appUser, $launchshopUser] as $u) {
-            if ($u && str_starts_with($u, $cpanelUser.'_')) {
-                $users[] = substr($u, strlen($cpanelUser) + 1);
+        $cleaned = [];
+        foreach ($users as $u) {
+            $u = trim((string) $u);
+            if ($u !== '' && !in_array($u, $cleaned, true)) {
+                $cleaned[] = $u;
             }
         }
 
-        return array_values(array_unique(array_filter($users)));
+        return $cleaned;
     }
 
-    protected function cpanelMysqlRequest(string $function, array $query): ?string
+    protected function hasCpanelCredentials(): bool
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $cpanelPass = env('CPANEL_PASSWORD');
-        $cpanelToken = env('CPANEL_API_TOKEN');
+        $user = self::resolveCpanelUser();
+        $pass = trim((string) self::cpanelConfig('password', ''));
+        $token = trim((string) self::cpanelConfig('api_token', ''));
 
-        if (empty($cpanelPass) && empty($cpanelToken)) {
+        return $user !== '' && ($pass !== '' || $token !== '');
+    }
+
+    /**
+     * Parse cPanel UAPI JSON response body cleanly.
+     *
+     * @return array{ok: bool, error: ?string}|null
+     */
+    protected function parseCpanelUapiJson(string $body): ?array
+    {
+        $json = json_decode($body, true);
+        if (!is_array($json) || (!array_key_exists('status', $json) && !array_key_exists('result', $json))) {
             return null;
         }
 
+        // UAPI HTTP /execute wraps in root object {status, errors, messages, data}; CLI may wrap in {result: ...}
+        $payload = isset($json['result']) && is_array($json['result']) ? $json['result'] : $json;
+        $status = (int) ($payload['status'] ?? 0);
+        $errors = array_values(array_filter((array) ($payload['errors'] ?? [])));
+        $errorText = implode('; ', array_map('strval', $errors));
+
+        if ($status === 1 && empty($errors)) {
+            return ['ok' => true, 'error' => null];
+        }
+
+        // Treat "already exists" on database creation as idempotent success
+        if ($errorText !== '' && stripos($errorText, 'already exists') !== false) {
+            return ['ok' => true, 'error' => null];
+        }
+
+        return [
+            'ok' => false,
+            'error' => $errorText !== '' ? $errorText : 'cPanel UAPI returned status 0',
+        ];
+    }
+
+    /**
+     * Execute a cPanel UAPI Mysql request and return structured status + diagnostics.
+     *
+     * @return array{ok: bool, body: ?string, error: ?string, url: ?string}
+     */
+    protected function cpanelMysqlRequestResult(string $function, array $query): array
+    {
+        $cpanelUser = self::resolveCpanelUser();
+        $cpanelPass = trim((string) self::cpanelConfig('password', ''));
+        $cpanelToken = trim((string) self::cpanelConfig('api_token', ''));
+
+        if ($cpanelUser === '' || ($cpanelPass === '' && $cpanelToken === '')) {
+            return ['ok' => false, 'body' => null, 'error' => 'cPanel credentials missing in .env', 'url' => null];
+        }
+
+        $configuredHost = trim((string) self::cpanelConfig('host', ''));
+        $configuredPort = (int) self::cpanelConfig('port', 2083);
+        $useSsl = (bool) self::cpanelConfig('use_ssl', true);
+        $verifySsl = (bool) self::cpanelConfig('verify_ssl', false);
+
         $hostsToTry = array_values(array_filter(array_unique([
-            env('CPANEL_HOST'),
+            $configuredHost ?: null,
+            !empty($_SERVER['HTTP_HOST']) ? explode(':', (string) $_SERVER['HTTP_HOST'])[0] : null,
             '127.0.0.1',
-            $_SERVER['HTTP_HOST'] ?? null,
             'localhost',
         ])));
 
+        $portsToTry = array_values(array_unique([$configuredPort ?: 2083, 2083, 2082]));
+
+        $authMethods = [];
+        if ($cpanelToken !== '') {
+            $authMethods[] = ['type' => 'token', 'value' => $cpanelToken];
+        }
+        if ($cpanelPass !== '') {
+            $authMethods[] = ['type' => 'basic', 'value' => $cpanelPass];
+        }
+
+        $lastError = null;
+        $lastUrl = null;
+
         foreach ($hostsToTry as $cpanelHost) {
-            foreach ([2083, 2082] as $port) {
-                $proto = $port === 2083 ? 'https' : 'http';
-                try {
-                    $req = Http::withoutVerifying()->timeout(8);
-                    if ($cpanelToken) {
-                        $req = $req->withHeaders(['Authorization' => "cpanel {$cpanelUser}:{$cpanelToken}"]);
-                    } else {
-                        $req = $req->withBasicAuth($cpanelUser, $cpanelPass);
-                    }
+            foreach ($portsToTry as $port) {
+                $proto = ($port === 2082) ? 'http' : ($useSsl ? 'https' : 'http');
+                $url = "{$proto}://{$cpanelHost}:{$port}/execute/Mysql/{$function}";
+                $lastUrl = $url;
 
-                    $url = "{$proto}://{$cpanelHost}:{$port}/execute/Mysql/{$function}";
-                    $res = $req->get($url, $query);
+                foreach ($authMethods as $auth) {
+                    try {
+                        $req = Http::timeout(10);
+                        if (!$verifySsl) {
+                            $req = $req->withoutVerifying();
+                        }
 
-                    if ($res->successful()) {
-                        Log::info("cPanel UAPI {$function} succeeded via {$url}: " . $res->body());
-                        return $res->body();
+                        if ($auth['type'] === 'token') {
+                            $req = $req->withHeaders(['Authorization' => "cpanel {$cpanelUser}:{$auth['value']}"]);
+                        } else {
+                            $req = $req->withBasicAuth($cpanelUser, $auth['value']);
+                        }
+
+                        $res = $req->get($url, $query);
+
+                        if ($res->successful()) {
+                            $parsed = $this->parseCpanelUapiJson($res->body());
+                            if ($parsed !== null && $parsed['ok']) {
+                                return ['ok' => true, 'body' => $res->body(), 'error' => null, 'url' => $url];
+                            }
+
+                            $lastError = $parsed['error'] ?? ('Unexpected UAPI response: ' . substr($res->body(), 0, 200));
+                            Log::warning("cPanel UAPI {$function} ({$auth['type']}) at {$url} failed: {$lastError}");
+                            continue;
+                        }
+
+                        $lastError = "HTTP {$res->status()} from {$url}";
+                        Log::debug("cPanel UAPI {$function} ({$auth['type']}) failed: {$lastError}");
+                    } catch (Throwable $ex) {
+                        $lastError = $ex->getMessage();
+                        Log::debug("cPanel UAPI {$function} ({$auth['type']}) on {$cpanelHost}:{$port} exception: {$lastError}");
                     }
-                } catch (Throwable $ex) {
-                    Log::debug("cPanel UAPI {$function} attempt on {$cpanelHost}:{$port} failed: " . $ex->getMessage());
                 }
             }
         }
 
-        return null;
+        return ['ok' => false, 'body' => null, 'error' => $lastError, 'url' => $lastUrl];
+    }
+
+    protected function cpanelMysqlRequest(string $function, array $query): ?string
+    {
+        $res = $this->cpanelMysqlRequestResult($function, $query);
+        return $res['ok'] ? $res['body'] : null;
     }
 
     protected function resolveSchemaFile(string $productSlug): ?string
@@ -776,53 +1041,48 @@ class DatabaseProvisioningService
     }
 
     /**
-     * Return list of candidate DB credentials to try when connecting to dynamic tenant databases.
-     * On cPanel, secondary users (like nooryak_sassadmindbuser) may not have access to newly created DBs,
-     * while primary users (like nooryak_productdbuser, nooryak_launchshopdevuser, or cPanel user) do.
+     * Return list of candidate DB credentials dynamically from config/.env to try when connecting
+     * to tenant databases (supports cPanel primary DB_USERNAME as well as empty local passwords).
      */
     protected function getCandidateDbCredentials(): array
     {
         $candidates = [];
 
-        // 1. Primary configured mysql connection username/password (DB_USERNAME_admin / DB_PASSWORD_admin or default mysql connection)
-        $defaultUser = config('database.connections.mysql.username');
-        $defaultPass = config('database.connections.mysql.password');
-        if (!empty($defaultUser) && !empty($defaultPass)) {
-            $candidates[] = ['user' => (string) $defaultUser, 'pass' => (string) $defaultPass];
-        }
+        $addCandidate = static function (?string $user, ?string $pass) use (&$candidates): void {
+            $u = trim((string) $user);
+            if ($u === '') {
+                return;
+            }
+            $candidates[] = ['user' => $u, 'pass' => (string) ($pass ?? '')];
+        };
 
-        $adminUser = env('DB_USERNAME_admin');
-        $adminPass = env('DB_PASSWORD_admin');
-        if (!empty($adminUser) && !empty($adminPass)) {
-            $candidates[] = ['user' => (string) $adminUser, 'pass' => (string) $adminPass];
-        }
+        // 1. Primary configured Laravel MySQL connection credentials from .env
+        $addCandidate(
+            config('database.connections.mysql.username'),
+            config('database.connections.mysql.password')
+        );
 
-        // 2. Main DB credentials if set in .env
-        $dbUser = env('DB_USERNAME');
-        $dbPass = env('DB_PASSWORD');
-        if (!empty($dbUser) && !empty($dbPass)) {
-            $candidates[] = ['user' => (string) $dbUser, 'pass' => (string) $dbPass];
-        }
+        // 2. Secondary/admin/main DB credentials from .env (via config/services.php)
+        $addCandidate(
+            self::cpanelConfig('admin_db_user'),
+            self::cpanelConfig('admin_db_password')
+        );
+        $addCandidate(
+            self::cpanelConfig('launchshop_main_db_user'),
+            self::cpanelConfig('launchshop_main_db_pass')
+        );
 
-        // 3. LAUNCHSHOP_MAIN_DB_USER / LAUNCHSHOP_MAIN_DB_PASS
-        $mainUser = env('LAUNCHSHOP_MAIN_DB_USER');
-        $mainPass = env('LAUNCHSHOP_MAIN_DB_PASS');
-        if (!empty($mainUser) && !empty($mainPass)) {
-            $candidates[] = ['user' => (string) $mainUser, 'pass' => (string) $mainPass];
-        }
-
-        // 4. cPanel user if CPANEL_PASSWORD is provided in .env
-        $cpUser = env('CPANEL_USER');
-        $cpPass = env('CPANEL_PASSWORD');
-        if (!empty($cpUser) && !empty($cpPass)) {
-            $candidates[] = ['user' => (string) $cpUser, 'pass' => (string) $cpPass];
-        }
+        // 3. cPanel account credentials when CPANEL_PASSWORD is provided
+        $addCandidate(
+            self::cpanelConfig('user'),
+            self::cpanelConfig('password')
+        );
 
         // Deduplicate candidates by user + pass
         $unique = [];
         foreach ($candidates as $c) {
             $key = $c['user'] . ':' . $c['pass'];
-            if (!empty($c['user']) && !isset($unique[$key])) {
+            if (!isset($unique[$key])) {
                 $unique[$key] = $c;
             }
         }
@@ -956,7 +1216,7 @@ class DatabaseProvisioningService
     protected function findMysqlBinary(): ?string
     {
         $candidates = [
-            env('MYSQL_BINARY'),
+            self::cpanelConfig('mysql_binary'),
             'mysql',
             'D:\\xamp\\mysql\\bin\\mysql.exe',
             'C:\\xampp\\mysql\\bin\\mysql.exe',

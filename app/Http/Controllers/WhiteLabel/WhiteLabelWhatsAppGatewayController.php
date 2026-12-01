@@ -33,7 +33,7 @@ class WhiteLabelWhatsAppGatewayController extends Controller
             'whatsapp_gateway_url' => $dbSettings['whatsapp_gateway_url'] ?? env('WHATSAPP_SERVER_URL', 'http://127.0.0.1:8000'),
             'whatsapp_access_token' => $dbSettings['whatsapp_access_token'] ?? '',
             'whatsapp_instance_id' => $dbSettings['whatsapp_instance_id'] ?? '',
-            'whatsapp_database' => $dbSettings['whatsapp_database'] ?? 'nooryak_whatautomation',
+            'whatsapp_database' => $dbSettings['whatsapp_database'] ?? \App\Services\DatabaseProvisioningService::defaultWhatsappDbName(),
             'whatsapp_is_active' => (int)($dbSettings['whatsapp_is_active'] ?? 1),
             'whatsapp_otp_active' => (int)($dbSettings['whatsapp_otp_active'] ?? 1),
             'whatsapp_credentials_active' => (int)($dbSettings['whatsapp_credentials_active'] ?? 1),
@@ -49,9 +49,7 @@ class WhiteLabelWhatsAppGatewayController extends Controller
      */
     public static function getAgencyDefaultDb(Agency $agency): string
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $slug = str_replace(['-', ' '], '_', strtolower($agency->slug ?: Str::slug($agency->name)));
-        return "{$cpanelUser}_ps_{$slug}_whatsapp";
+        return \App\Services\DatabaseProvisioningService::buildAgencyProductDbName($agency, 'whatsapp');
     }
 
     /**
@@ -74,7 +72,7 @@ class WhiteLabelWhatsAppGatewayController extends Controller
         $autoGateway = env('WHATSAPP_SERVER_URL', 'http://127.0.0.1:8000');
 
         $needSave = false;
-        if (empty($agency->whatsapp_database) || in_array($agency->whatsapp_database, ['nooryak_whatautomation', 'nooryak_whatsapp'])) {
+        if (empty($agency->whatsapp_database) || in_array($agency->whatsapp_database, ['nooryak_whatautomation', 'nooryak_whatsapp'], true)) {
             $agency->whatsapp_database = $autoDb;
             $needSave = true;
         }
@@ -335,18 +333,11 @@ class WhiteLabelWhatsAppGatewayController extends Controller
      */
     protected function syncWhatsAppBulkLogo(Agency $agency, string $primaryDb): void
     {
-        $slug = str_replace(['-', ' '], '_', strtolower($agency->slug ?: Str::slug($agency->name)));
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-
-        $candidateDbs = array_unique([
-            $primaryDb,
-            "{$cpanelUser}_ps_{$slug}_whatsapp",
-            "{$cpanelUser}_ps_{$slug}_whatsappbulk",
-            "bazaarwa_ps_{$slug}_whatsappbulk",
-            "bazaarwa_ps_{$slug}_whatsapp",
-            "nooryak_whatautomation",
-            "nooryak_whatsapp",
-        ]);
+        $candidateDbs = array_values(array_unique(array_filter(array_merge(
+            [$primaryDb],
+            \App\Services\DatabaseProvisioningService::candidateAgencyDatabases($agency, 'whatsappbulk', $primaryDb),
+            [\App\Services\DatabaseProvisioningService::defaultWhatsappDbName()]
+        ))));
 
         $logoVal = 'img/logo-dark.png';
         if (!empty($agency->logo)) {
@@ -363,10 +354,10 @@ class WhiteLabelWhatsAppGatewayController extends Controller
             $faviconVal = str_starts_with($agency->favicon, 'http') ? $agency->favicon : url($agency->favicon);
         }
 
-        $host = env('DB_HOST', '127.0.0.1');
-        $port = env('DB_PORT', '3306');
-        $user = env('DB_USERNAME_admin', env('DB_USERNAME', 'root'));
-        $pass = env('DB_PASSWORD_admin', env('DB_PASSWORD', ''));
+        $host = (string) config('database.connections.mysql.host', '127.0.0.1');
+        $port = (string) config('database.connections.mysql.port', '3306');
+        $user = (string) (config('services.cpanel.admin_db_user') ?: config('database.connections.mysql.username', ''));
+        $pass = (string) (config('services.cpanel.admin_db_password') ?? config('database.connections.mysql.password', ''));
 
         foreach ($candidateDbs as $db) {
             try {

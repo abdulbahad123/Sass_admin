@@ -17,10 +17,10 @@ class WhatsAppGatewayController extends Controller
     public static function getDefaultSettings(): array
     {
         return [
-            'whatsapp_gateway_url' => Setting::get('whatsapp_gateway_url', 'http://localhost:8000'),
-            'whatsapp_access_token' => Setting::get('whatsapp_access_token', 'token_6005c0f6de385fe7'),
-            'whatsapp_instance_id' => Setting::get('whatsapp_instance_id', 'E351BB42DC82'),
-            'whatsapp_database' => Setting::get('whatsapp_database', 'nooryak_whatautomation'),
+            'whatsapp_gateway_url' => Setting::get('whatsapp_gateway_url', env('WHATSAPP_SERVER_URL', 'http://localhost:8000')),
+            'whatsapp_access_token' => Setting::get('whatsapp_access_token', env('WHATSAPP_ACCESS_TOKEN', '')),
+            'whatsapp_instance_id' => Setting::get('whatsapp_instance_id', env('WHATSAPP_INSTANCE_ID', '')),
+            'whatsapp_database' => Setting::get('whatsapp_database', \App\Services\DatabaseProvisioningService::defaultWhatsappDbName()),
             'whatsapp_is_active' => (int)Setting::get('whatsapp_is_active', 1),
             'whatsapp_otp_active' => (int)Setting::get('whatsapp_otp_active', 1),
             'whatsapp_credentials_active' => (int)Setting::get('whatsapp_credentials_active', 1),

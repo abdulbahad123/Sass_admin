@@ -80,10 +80,37 @@ class MasterSubAgencyController extends Controller
             'starts_at' => now(),
         ]);
 
-        if (!empty($validated['products'])) {
+        $provisionErrors = [];
+        $productIdsToProvision = !empty($validated['products'])
+            ? $validated['products']
+            : Product::where('is_active', true)->pluck('id')->toArray();
+
+        if (!empty($productIdsToProvision)) {
+            $dbService = new \App\Services\DatabaseProvisioningService();
+            $hasDbCol = \Illuminate\Support\Facades\Schema::hasColumn('agency_products', 'db_name');
             $syncData = [];
-            foreach ($validated['products'] as $prodId) {
-                $syncData[$prodId] = ['status' => 'enabled'];
+
+            foreach ($productIdsToProvision as $prodId) {
+                $product = Product::find($prodId);
+                $dbName = null;
+                $dbStatus = 'pending';
+
+                if ($product) {
+                    try {
+                        $dbName = $dbService->provisionDatabaseForAgencyProduct($subAgency, $product);
+                        $dbStatus = 'active';
+                    } catch (\Throwable $e) {
+                        $provisionErrors[] = "{$product->name}: " . $e->getMessage();
+                        $dbStatus = 'failed';
+                    }
+                }
+
+                $pivotData = ['status' => 'enabled'];
+                if ($hasDbCol) {
+                    $pivotData['db_name'] = $dbName;
+                    $pivotData['db_status'] = $dbStatus;
+                }
+                $syncData[$prodId] = $pivotData;
             }
             $subAgency->products()->sync($syncData);
         }
@@ -95,6 +122,13 @@ class MasterSubAgencyController extends Controller
             'ip_address' => $request->ip(),
             'details' => ['sub_agency_id' => $subAgency->id],
         ]);
+
+        if (!empty($provisionErrors)) {
+            return redirect()->route('master.sub-agencies.index')->with(
+                'error',
+                "Sub-Agency '{$subAgency->name}' was created, but database provisioning failed: " . implode(' | ', $provisionErrors)
+            );
+        }
 
         return redirect()->route('master.sub-agencies.index')->with('success', "Sub-Agency '{$subAgency->name}' onboarded successfully under Master Agency!");
     }
@@ -122,6 +156,12 @@ class MasterSubAgencyController extends Controller
 
     public function destroy(Agency $agency)
     {
+        try {
+            (new \App\Services\DatabaseProvisioningService())->dropAgencyDatabases($agency);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Failed dropping databases for sub-agency {$agency->name}: " . $e->getMessage());
+        }
+
         $agency->delete();
         return redirect()->route('master.sub-agencies.index')->with('success', "Sub-Agency removed successfully.");
     }
@@ -129,12 +169,44 @@ class MasterSubAgencyController extends Controller
     public function toggleProduct(Request $request, Agency $agency, Product $product)
     {
         $assigned = $agency->products()->where('product_id', $product->id)->first();
+        $dbService = new \App\Services\DatabaseProvisioningService();
+        $hasDbCol = \Illuminate\Support\Facades\Schema::hasColumn('agency_products', 'db_name');
 
         if ($assigned) {
             $newStatus = $assigned->pivot->status === 'enabled' ? 'disabled' : 'enabled';
-            $agency->products()->updateExistingPivot($product->id, ['status' => $newStatus]);
+            $dbName = $assigned->pivot->db_name ?? null;
+            if (!$dbName && $newStatus === 'enabled') {
+                try {
+                    $dbName = $dbService->provisionDatabaseForAgencyProduct($agency, $product);
+                } catch (\Throwable $e) {
+                    return redirect()->route('master.sub-agencies.index')->with('error', "Failed to provision database for '{$product->name}': " . $e->getMessage());
+                }
+            }
+            $updateData = ['status' => $newStatus];
+            if ($hasDbCol && $dbName) {
+                $updateData['db_name'] = $dbName;
+                $updateData['db_status'] = 'active';
+            }
+            $agency->products()->updateExistingPivot($product->id, $updateData);
         } else {
-            $agency->products()->attach($product->id, ['status' => 'enabled']);
+            $dbName = null;
+            $provisionError = null;
+            try {
+                $dbName = $dbService->provisionDatabaseForAgencyProduct($agency, $product);
+            } catch (\Throwable $e) {
+                $provisionError = $e->getMessage();
+            }
+
+            $attachData = ['status' => 'enabled'];
+            if ($hasDbCol) {
+                $attachData['db_name'] = $dbName;
+                $attachData['db_status'] = $dbName ? 'active' : 'failed';
+            }
+            $agency->products()->attach($product->id, $attachData);
+
+            if ($provisionError) {
+                return redirect()->route('master.sub-agencies.index')->with('error', "Product '{$product->name}' enabled, but cPanel DB provisioning failed: {$provisionError}");
+            }
         }
 
         return redirect()->route('master.sub-agencies.index')->with('success', "Product access for '{$product->name}' updated!");

@@ -326,7 +326,7 @@ class Agency extends Model
                 'localhost',
                 '127.0.0.1',
             ];
-            $configuredAdminHost = strtolower((string) env('MAIN_ADMIN_HOST', 'saasreselling.com'));
+            $configuredAdminHost = strtolower((string) config('services.cpanel.main_admin_host', parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'saasreselling.com'));
             if (!empty($configuredAdminHost)) {
                 $mainSuperAdminHosts[] = $configuredAdminHost;
                 $mainSuperAdminHosts[] = 'www.' . $configuredAdminHost;

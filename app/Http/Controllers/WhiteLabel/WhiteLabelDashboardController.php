@@ -152,16 +152,13 @@ class WhiteLabelDashboardController extends Controller
     }
 
     /**
-     * Helper to fetch end-clients dynamically from both Sass Admin DB and product tenant DBs (e.g. bazaarwa_ps_ysquare_launchshop).
+     * Helper to fetch end-clients dynamically from both Sass Admin DB and product tenant DBs.
      */
     protected function getAgencyClientsData($agency)
     {
         if (!$agency) {
             return ['clients' => [], 'productCounts' => [], 'productCards' => []];
         }
-
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-        $agencySlug = str_replace('-', '_', strtolower($agency->slug ?? 'ysquare'));
 
         $agencyProducts = DB::table('agency_products')
             ->join('products', 'products.id', '=', 'agency_products.product_id')
@@ -177,7 +174,7 @@ class WhiteLabelDashboardController extends Controller
                     'product_id'   => $p->id,
                     'product_name' => $p->name,
                     'product_slug' => $p->slug,
-                    'db_name'      => "{$cpanelUser}_ps_{$agencySlug}_{$p->slug}",
+                    'db_name'      => \App\Services\DatabaseProvisioningService::buildAgencyProductDbName($agency, (string) $p->slug),
                 ]);
             }
         }
@@ -192,36 +189,19 @@ class WhiteLabelDashboardController extends Controller
             if ($prodSlug === 'launchshop') {
                 $prodName = 'Ecombuilder';
             }
-            $cleanSlug = str_replace('-', '_', $prodSlug);
 
-            $dbCandidates = array_unique(array_filter([
-                $ap->db_name ?? null,
-                "{$cpanelUser}_ps_{$agencySlug}_{$prodSlug}",
-                "{$cpanelUser}_ps_{$agencySlug}_{$cleanSlug}",
-                "{$cpanelUser}_ps_{$agencySlug}_websitebuilder",
-                "{$cpanelUser}_ps_{$agencySlug}_website_builder",
-                "{$cpanelUser}_ps_{$agencySlug}_whatsappbulk",
-                "{$cpanelUser}_ps_{$agencySlug}_whatsapp_bulk",
-                "{$cpanelUser}_ps_{$agencySlug}_launchshop",
-                "bazaarwa_ps_{$agencySlug}_{$prodSlug}",
-                "bazaarwa_ps_{$agencySlug}_{$cleanSlug}",
-                "bazaarwa_ps_{$agencySlug}_websitebuilder",
-                "bazaarwa_ps_{$agencySlug}_whatsappbulk",
-                "bazaarwa_ps_{$agencySlug}_launchshop",
-                "nooryak_ps_{$agencySlug}_{$prodSlug}",
-                "nooryak_ps_{$agencySlug}_{$cleanSlug}",
-                "nooryak_ps_{$agencySlug}_websitebuilder",
-                "nooryak_ps_{$agencySlug}_website_builder",
-                "nooryak_ps_{$agencySlug}_whatsappbulk",
-                "nooryak_ps_{$agencySlug}_whatsapp_bulk",
-                "nooryak_ps_{$agencySlug}_launchshop",
-                "{$cpanelUser}_whatautomation",
-                "nooryak_whatautomation",
-                "bazaarwa_launchshop",
-                "nooryak_launchshop",
-                env('DB_DATABASE'),
-                env('LAUNCHSHOP_MAIN_DB'),
-            ]));
+            $dbCandidates = array_values(array_unique(array_filter(array_merge(
+                \App\Services\DatabaseProvisioningService::candidateAgencyDatabases(
+                    $agency,
+                    (string) $prodSlug,
+                    $ap->db_name ?? null
+                ),
+                [
+                    \App\Services\DatabaseProvisioningService::defaultWhatsappDbName(),
+                    \App\Services\DatabaseProvisioningService::defaultLaunchshopDbName(),
+                    config('database.connections.mysql.database'),
+                ]
+            ))));
 
             $foundDb = null;
             foreach ($dbCandidates as $cand) {

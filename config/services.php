@@ -35,4 +35,24 @@ return [
         ],
     ],
 
+    'cpanel' => [
+        'host' => env('CPANEL_HOST'),
+        'port' => (int) env('CPANEL_PORT', 2083),
+        'user' => env('CPANEL_USER'),
+        'password' => env('CPANEL_PASSWORD'),
+        'api_token' => env('CPANEL_API_TOKEN'),
+        'use_ssl' => filter_var(env('CPANEL_USE_SSL', true), FILTER_VALIDATE_BOOLEAN),
+        'verify_ssl' => filter_var(env('CPANEL_VERIFY_SSL', false), FILTER_VALIDATE_BOOLEAN),
+        'db_user' => env('CPANEL_DB_USER'),
+        'grant_users' => array_values(array_filter(array_map('trim', explode(',', (string) env('CPANEL_GRANT_USERS', ''))))),
+        'admin_db_user' => env('DB_USERNAME_admin'),
+        'admin_db_password' => env('DB_PASSWORD_admin'),
+        'launchshop_main_db' => env('LAUNCHSHOP_MAIN_DB', env('LAUNCHSHOP_DB')),
+        'launchshop_main_db_user' => env('LAUNCHSHOP_MAIN_DB_USER'),
+        'launchshop_main_db_pass' => env('LAUNCHSHOP_MAIN_DB_PASS'),
+        'whatsapp_db' => env('WHATSAPP_DB'),
+        'main_admin_host' => env('MAIN_ADMIN_HOST'),
+        'mysql_binary' => env('MYSQL_BINARY'),
+    ],
+
 ];

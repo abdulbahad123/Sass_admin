@@ -172,6 +172,19 @@
                     </a>
 
                     <div class="flex items-center space-x-2">
+                        @if(auth()->user()->hasPermission(['edit-agencies', 'create-agencies']))
+                        <form action="{{ route('admin.agencies.reprovision-db', $agency) }}" method="POST" class="inline"
+                              onsubmit="return confirm('Create missing cPanel databases and import tables for {{ addslashes($agency->name) }}?')">
+                            @csrf
+                            <button type="submit"
+                                    class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold border border-emerald-200 transition-colors flex items-center space-x-1"
+                                    title="Create DB & Import Tables">
+                                <i data-lucide="database" class="w-3.5 h-3.5"></i>
+                                <span>Import DB</span>
+                            </button>
+                        </form>
+                        @endif
+
                         <!-- Edit Agency Button -->
                         @if(auth()->user()->hasPermission('edit-agencies'))
                         <button onclick="openEditAgencyModal({{ json_encode($agency) }})" 
@@ -297,6 +310,18 @@
                                         <i data-lucide="key" class="w-3.5 h-3.5"></i>
                                         <span>Admin Access</span>
                                     </a>
+
+                                    @if(auth()->user()->hasPermission(['edit-agencies', 'create-agencies']))
+                                    <form action="{{ route('admin.agencies.reprovision-db', $agency) }}" method="POST" class="inline"
+                                          onsubmit="return confirm('Create missing cPanel databases and import tables for {{ addslashes($agency->name) }}?')">
+                                        @csrf
+                                        <button type="submit"
+                                                class="p-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold border border-emerald-200 transition-colors"
+                                                title="Create DB & Import Tables">
+                                            <i data-lucide="database" class="w-3.5 h-3.5"></i>
+                                        </button>
+                                    </form>
+                                    @endif
 
                                     @if(auth()->user()->hasPermission('edit-agencies'))
                                     <button onclick="openEditAgencyModal({{ json_encode($agency) }})" 

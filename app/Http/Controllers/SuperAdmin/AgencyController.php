@@ -282,6 +282,7 @@ class AgencyController extends Controller
             $agencyUser->update($userUpdate);
         }
 
+        $provisionErrors = [];
         if (isset($validated['products'])) {
             $dbService = new \App\Services\DatabaseProvisioningService();
             $syncData = [];
@@ -299,6 +300,7 @@ class AgencyController extends Controller
                         $dbStatus = 'active';
                     } catch (\Throwable $e) {
                         $dbStatus = 'failed';
+                        $provisionErrors[] = "{$product->name}: " . $e->getMessage();
                     }
                 }
 
@@ -320,6 +322,13 @@ class AgencyController extends Controller
             'details' => $validated,
         ]);
 
+        if (!empty($provisionErrors)) {
+            return redirect()->route('admin.agencies.index')->with(
+                'error',
+                "Agency '{$agency->name}' updated, but database provisioning failed: " . implode(' | ', $provisionErrors)
+            );
+        }
+
         return redirect()->route('admin.agencies.index')->with('success', "Agency '{$agency->name}' updated successfully!");
     }
 
@@ -339,7 +348,9 @@ class AgencyController extends Controller
             if (!$dbName && $newStatus === 'enabled') {
                 try {
                     $dbName = $dbService->provisionDatabaseForAgencyProduct($agency, $product);
-                } catch (\Throwable $e) {}
+                } catch (\Throwable $e) {
+                    return back()->with('error', "Product enabled status unchanged — database provisioning failed for '{$product->name}': " . $e->getMessage());
+                }
             }
             $updateData = ['status' => $newStatus];
             if ($hasDbCol && $dbName) {
@@ -349,9 +360,12 @@ class AgencyController extends Controller
             $agency->products()->updateExistingPivot($product->id, $updateData);
         } else {
             $dbName = null;
+            $provisionError = null;
             try {
                 $dbName = $dbService->provisionDatabaseForAgencyProduct($agency, $product);
-            } catch (\Throwable $e) {}
+            } catch (\Throwable $e) {
+                $provisionError = $e->getMessage();
+            }
 
             $attachData = ['status' => 'enabled'];
             if ($hasDbCol) {
@@ -360,6 +374,10 @@ class AgencyController extends Controller
             }
             $agency->products()->attach($product->id, $attachData);
             $newStatus = 'enabled';
+
+            if ($provisionError) {
+                return back()->with('error', "Assigned '{$product->name}', but cPanel database provisioning failed: {$provisionError}");
+            }
         }
 
         AuditLog::create([
@@ -467,10 +485,12 @@ class AgencyController extends Controller
             try {
                 $dbName = $dbService->provisionDatabaseForAgencyProduct($agency, $product);
                 if ($dbName) {
-                    $agency->products()->updateExistingPivot($product->id, [
-                        'db_name' => $dbName,
-                        'db_status' => 'active',
-                        'status' => 'enabled'
+                    $agency->products()->syncWithoutDetaching([
+                        $product->id => [
+                            'db_name' => $dbName,
+                            'db_status' => 'active',
+                            'status' => 'enabled',
+                        ],
                     ]);
                 }
                 $isWa = in_array(strtolower($product->slug ?? ''), ['whatsappbulk', 'whatsapp', 'whatautomation']);
@@ -545,14 +565,14 @@ class AgencyController extends Controller
         $emailCount = 0;
         $mobileCount = 0;
 
-        // Configure default SMTP settings dynamically (mirrored from launchshop_dev BasicMailer)
-        $smtpHost = env('MAIL_HOST', 'mail.saasreselling.com');
-        $smtpPort = (int)env('MAIL_PORT', 465);
-        $smtpEncryption = env('MAIL_ENCRYPTION', 'ssl');
-        $smtpUsername = env('MAIL_USERNAME', 'admin@saasreselling.com');
-        $smtpPassword = env('MAIL_PASSWORD', 'Admin@nooryak');
-        $smtpFromAddress = env('MAIL_FROM_ADDRESS', 'admin@saasreselling.com');
-        $smtpFromName = env('MAIL_FROM_NAME', 'SaaS Admin Platform');
+        // Configure SMTP dynamically from config/.env without hardcoded fallback passwords
+        $smtpHost = config('mail.mailers.smtp.host');
+        $smtpPort = (int) config('mail.mailers.smtp.port', 465);
+        $smtpEncryption = config('mail.mailers.smtp.scheme', env('MAIL_ENCRYPTION', 'ssl'));
+        $smtpUsername = config('mail.mailers.smtp.username');
+        $smtpPassword = config('mail.mailers.smtp.password');
+        $smtpFromAddress = config('mail.from.address', 'admin@saasreselling.com');
+        $smtpFromName = config('mail.from.name', 'SaaS Admin Platform');
 
         try {
             \Illuminate\Support\Facades\Config::set('mail.mailers.smtp', [
@@ -647,9 +667,9 @@ class AgencyController extends Controller
                 try {
                     $waSettings = \App\Http\Controllers\SuperAdmin\WhatsAppGatewayController::getDefaultSettings();
                     $configuredEndpoint = rtrim($waSettings['whatsapp_gateway_url'] ?? env('WHATSAPP_SERVER_URL', 'http://127.0.0.1:8000'), '/');
-                    $token = $waSettings['whatsapp_access_token'] ?? env('WHATSAPP_ACCESS_TOKEN', '6005c0f6de385fe7');
-                    $instanceId = $waSettings['whatsapp_instance_id'] ?? env('WHATSAPP_INSTANCE_ID', 'E351BB42DC82');
-                    $dbName = $waSettings['whatsapp_database'] ?? env('WHATSAPP_DB', 'nooryak_whatautomation');
+                    $token = $waSettings['whatsapp_access_token'] ?? env('WHATSAPP_ACCESS_TOKEN', '');
+                    $instanceId = $waSettings['whatsapp_instance_id'] ?? env('WHATSAPP_INSTANCE_ID', '');
+                    $dbName = $waSettings['whatsapp_database'] ?? \App\Services\DatabaseProvisioningService::defaultWhatsappDbName();
 
                     $waMessage = "📢 *ANNOUNCEMENT: " . $validated['title'] . "*\n\n" . $validated['message'] . "\n\n– *Super Admin Platform*";
 

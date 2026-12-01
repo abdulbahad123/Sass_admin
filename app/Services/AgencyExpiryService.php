@@ -129,15 +129,6 @@ class AgencyExpiryService
      */
     public function calculateAgencyStorage(Agency $agency): array
     {
-        $cpanelUser = env('CPANEL_USER', 'nooryak');
-
-        // Clean agency slug
-        $rawAgencyName = !empty($agency->slug) ? $agency->slug : ($agency->name ?? 'agency');
-        $cleanAgencyName = preg_replace('/\.(in|com|org|net|co\.in|top|dev)$/i', '', strtolower(trim($rawAgencyName)));
-        $cleanAgencyName = preg_replace('/^(www|app|checkout|launchshop)\./i', '', $cleanAgencyName);
-        $cleanAgencySlug = str_replace('-', '_', Str::slug($cleanAgencyName));
-        $cleanAgencySlug = preg_replace('/[^a-z0-9_]/', '', $cleanAgencySlug);
-
         // 1. Gather all potential tenant database names
         $candidateDbs = [];
 
@@ -154,11 +145,11 @@ class AgencyExpiryService
             }
         } catch (\Throwable $e) {}
 
-        // Standard convention tenant DB names
-        $candidateDbs[] = "{$cpanelUser}_ps_{$cleanAgencySlug}_launchshop";
-        $candidateDbs[] = "{$cpanelUser}_ps_{$cleanAgencySlug}_webbuild";
-        $candidateDbs[] = "{$cpanelUser}_ps_{$cleanAgencySlug}_whatsapp";
-        $candidateDbs = array_values(array_unique(array_filter($candidateDbs)));
+        // Standard convention tenant DB names from .env/config
+        $candidateDbs = array_values(array_unique(array_filter(array_merge(
+            $candidateDbs,
+            DatabaseProvisioningService::candidateAgencyDatabases($agency)
+        ))));
 
         $dbTotalBytes = 0;
         $dbBreakdown = [];
@@ -434,9 +425,9 @@ class AgencyExpiryService
             try {
                 $waSettings = WhatsAppGatewayController::getDefaultSettings();
                 $configuredEndpoint = rtrim($waSettings['whatsapp_gateway_url'] ?? 'http://localhost:8000', '/');
-                $token = $waSettings['whatsapp_access_token'] ?? 'token_6005c0f6de385fe7';
-                $instanceId = $waSettings['whatsapp_instance_id'] ?? 'E351BB42DC82';
-                $dbName = $waSettings['whatsapp_database'] ?? 'nooryak_whatautomation';
+                $token = $waSettings['whatsapp_access_token'] ?? '';
+                $instanceId = $waSettings['whatsapp_instance_id'] ?? '';
+                $dbName = $waSettings['whatsapp_database'] ?? DatabaseProvisioningService::defaultWhatsappDbName();
 
                 $endpointCandidates = array_values(array_unique(array_filter([
                     $configuredEndpoint,
