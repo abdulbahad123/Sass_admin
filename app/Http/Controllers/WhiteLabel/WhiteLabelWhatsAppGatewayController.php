@@ -72,7 +72,8 @@ class WhiteLabelWhatsAppGatewayController extends Controller
         $autoGateway = env('WHATSAPP_SERVER_URL', 'http://127.0.0.1:8000');
 
         $needSave = false;
-        if (empty($agency->whatsapp_database) || in_array($agency->whatsapp_database, ['nooryak_whatautomation', 'nooryak_whatsapp'], true)) {
+        $mainWaDb = \App\Services\DatabaseProvisioningService::defaultWhatsappDbName();
+        if (empty($agency->whatsapp_database) || in_array($agency->whatsapp_database, ['nooryak_whatautomation', 'nooryak_whatsapp', 'replix_automation', $mainWaDb], true)) {
             $agency->whatsapp_database = $autoDb;
             $needSave = true;
         }
@@ -333,11 +334,13 @@ class WhiteLabelWhatsAppGatewayController extends Controller
      */
     protected function syncWhatsAppBulkLogo(Agency $agency, string $primaryDb): void
     {
+        $mainWaDb = \App\Services\DatabaseProvisioningService::defaultWhatsappDbName();
         $candidateDbs = array_values(array_unique(array_filter(array_merge(
             [$primaryDb],
-            \App\Services\DatabaseProvisioningService::candidateAgencyDatabases($agency, 'whatsappbulk', $primaryDb),
-            [\App\Services\DatabaseProvisioningService::defaultWhatsappDbName()]
-        ))));
+            \App\Services\DatabaseProvisioningService::candidateAgencyDatabases($agency, 'whatsappbulk', $primaryDb)
+        ), function ($db) use ($mainWaDb) {
+            return !empty($db) && $db !== $mainWaDb;
+        })));
 
         $logoVal = 'img/logo-dark.png';
         if (!empty($agency->logo)) {
