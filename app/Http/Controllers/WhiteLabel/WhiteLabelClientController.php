@@ -54,47 +54,49 @@ class WhiteLabelClientController extends Controller
                 $productCounts[$prodName] = 0;
             }
 
-            $foundDb = $this->resolveStrictProductDb($agency, $prodSlug, $ap->db_name ?? null);
-            if (!$foundDb) {
+            $dbsToScan = $this->resolveProductDbsForAgency($agency, $prodSlug, $ap->db_name ?? null);
+            if (empty($dbsToScan)) {
                 continue;
             }
 
-            // Extract Website Builder clients from wb_customers (and fallback users)
-            if ($prodSlug === 'website-builder') {
-                $wbClients = $this->fetchWebsiteBuilderClients($foundDb, $ap->product_id, $prodName, $prodSlug);
-                foreach ($wbClients as $c) {
+            foreach ($dbsToScan as $foundDb) {
+                // Extract Website Builder clients from wb_customers (and fallback users)
+                if ($prodSlug === 'website-builder') {
+                    $wbClients = $this->fetchWebsiteBuilderClients($foundDb, $ap->product_id, $prodName, $prodSlug);
+                    foreach ($wbClients as $c) {
+                        $key = $prodSlug . '|' . strtolower((string) $c['email']);
+                        if (!isset($seenKeys[$key])) {
+                            $seenKeys[$key] = true;
+                            $clients[] = $c;
+                            $productCounts[$prodName]++;
+                        }
+                    }
+                    continue;
+                }
+
+                // Extract WhatsApp Bulk clients from users + plans + teams
+                if ($prodSlug === 'whatsappbulk') {
+                    $waClients = $this->fetchWhatsappBulkClients($foundDb, $ap->product_id, $prodName, $prodSlug);
+                    foreach ($waClients as $c) {
+                        $key = $prodSlug . '|' . strtolower((string) $c['email']);
+                        if (!isset($seenKeys[$key])) {
+                            $seenKeys[$key] = true;
+                            $clients[] = $c;
+                            $productCounts[$prodName]++;
+                        }
+                    }
+                    continue;
+                }
+
+                // Extract Ecombuilder (Launchshop) clients from users + memberships + packages
+                $lsClients = $this->fetchLaunchshopClients($foundDb, $ap->product_id, $prodName, $prodSlug);
+                foreach ($lsClients as $c) {
                     $key = $prodSlug . '|' . strtolower((string) $c['email']);
                     if (!isset($seenKeys[$key])) {
                         $seenKeys[$key] = true;
                         $clients[] = $c;
                         $productCounts[$prodName]++;
                     }
-                }
-                continue;
-            }
-
-            // Extract WhatsApp Bulk clients from users + plans + teams
-            if ($prodSlug === 'whatsappbulk') {
-                $waClients = $this->fetchWhatsappBulkClients($foundDb, $ap->product_id, $prodName, $prodSlug);
-                foreach ($waClients as $c) {
-                    $key = $prodSlug . '|' . strtolower((string) $c['email']);
-                    if (!isset($seenKeys[$key])) {
-                        $seenKeys[$key] = true;
-                        $clients[] = $c;
-                        $productCounts[$prodName]++;
-                    }
-                }
-                continue;
-            }
-
-            // Extract Ecombuilder (Launchshop) clients from users + memberships + packages
-            $lsClients = $this->fetchLaunchshopClients($foundDb, $ap->product_id, $prodName, $prodSlug);
-            foreach ($lsClients as $c) {
-                $key = $prodSlug . '|' . strtolower((string) $c['email']);
-                if (!isset($seenKeys[$key])) {
-                    $seenKeys[$key] = true;
-                    $clients[] = $c;
-                    $productCounts[$prodName]++;
                 }
             }
         }
@@ -110,6 +112,9 @@ class WhiteLabelClientController extends Controller
                 continue;
             }
             $seenKeys[$key] = true;
+
+            $localStart = $lu->created_at ? $lu->created_at->copy() : now();
+            $localExp = $this->computeExpiryMetrics(null, $localStart, 'Yearly');
 
             $clients[] = [
                 'id'             => 'local_' . $lu->id,
@@ -129,11 +134,11 @@ class WhiteLabelClientController extends Controller
                 'billing_term'   => 'Yearly',
                 'payment_method' => 'Manual / Agency',
                 'status'         => ucfirst($lu->status ?? 'active'),
-                'joined'         => $lu->created_at ? $lu->created_at->format('M d, Y') : now()->format('M d, Y'),
-                'start_date'     => $lu->created_at ? $lu->created_at->format('M d, Y') : now()->format('M d, Y'),
-                'expiry_date'    => 'Not Set',
-                'days_left'      => null,
-                'is_expired'     => false,
+                'joined'         => $localStart->format('M d, Y'),
+                'start_date'     => $localStart->format('M d, Y'),
+                'expiry_date'    => $localExp['label'],
+                'days_left'      => $localExp['days_left'],
+                'is_expired'     => $localExp['is_expired'],
             ];
 
             if (!isset($productCounts[$pName])) {
@@ -153,13 +158,16 @@ class WhiteLabelClientController extends Controller
         if (str_contains($combined, 'whatsapp') || str_contains($combined, 'bulk')) {
             return ['slug' => 'whatsappbulk', 'name' => 'WhatsApp Bulk'];
         }
+        if (str_contains($combined, 'launchshop') || str_contains($combined, 'ecom') || str_contains($combined, 'store')) {
+            return ['slug' => 'launchshop', 'name' => 'Ecombuilder'];
+        }
         if (str_contains($combined, 'website') || str_contains($combined, 'webbuild') || str_contains($combined, 'builder')) {
             return ['slug' => 'website-builder', 'name' => 'Website Builder'];
         }
         return ['slug' => 'launchshop', 'name' => 'Ecombuilder'];
     }
 
-    private function resolveStrictProductDb(Agency $agency, string $canonicalSlug, ?string $explicitDbName): ?string
+    private function resolveProductDbsForAgency(Agency $agency, string $canonicalSlug, ?string $explicitDbName): array
     {
         $cpanelUser = \App\Services\DatabaseProvisioningService::resolveCpanelUser();
         $prefix = $cpanelUser !== '' ? "{$cpanelUser}_" : '';
@@ -191,16 +199,17 @@ class WhiteLabelClientController extends Controller
             $candidates[] = \App\Services\DatabaseProvisioningService::defaultLaunchshopDbName();
         }
 
+        $matched = [];
         foreach (array_values(array_unique(array_filter($candidates))) as $cand) {
             try {
                 $rows = DB::select("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?", [$cand]);
                 if (!empty($rows)) {
-                    return $cand;
+                    $matched[] = $cand;
                 }
             } catch (\Throwable $e) {}
         }
 
-        return null;
+        return $matched;
     }
 
     private function schemaHasTable(string $dbName, string $table): bool
@@ -229,8 +238,25 @@ class WhiteLabelClientController extends Controller
         }
     }
 
-    private function computeExpiryMetrics(?\Carbon\Carbon $expiryCarbon): array
+    private function computeExpiryMetrics(?\Carbon\Carbon $expiryCarbon, ?\Carbon\Carbon $startCarbon = null, string $billingTerm = ''): array
     {
+        if (!$expiryCarbon && $startCarbon) {
+            $term = strtolower(trim($billingTerm));
+            if (str_contains($term, 'year') || str_contains($term, 'annual')) {
+                $expiryCarbon = $startCarbon->copy()->addYear();
+            } elseif (str_contains($term, 'month')) {
+                $expiryCarbon = $startCarbon->copy()->addMonth();
+            } elseif (str_contains($term, 'quarter')) {
+                $expiryCarbon = $startCarbon->copy()->addMonths(3);
+            } elseif (str_contains($term, 'half')) {
+                $expiryCarbon = $startCarbon->copy()->addMonths(6);
+            } elseif (str_contains($term, 'week')) {
+                $expiryCarbon = $startCarbon->copy()->addWeek();
+            } elseif (str_contains($term, 'trial')) {
+                $expiryCarbon = $startCarbon->copy()->addDays(7);
+            }
+        }
+
         if (!$expiryCarbon) {
             return ['label' => 'Not Set', 'days_left' => null, 'is_expired' => false];
         }
@@ -273,7 +299,8 @@ class WhiteLabelClientController extends Controller
                 $planPrice = null;
                 $billingTerm = 'Yearly';
                 $paymentMethod = 'Online / Razorpay';
-                $startLabel = !empty($tu->created_at) ? \Carbon\Carbon::parse($tu->created_at)->format('M d, Y') : 'N/A';
+                $startCarbon = !empty($tu->created_at) ? \Carbon\Carbon::parse($tu->created_at) : null;
+                $startLabel = $startCarbon ? $startCarbon->format('M d, Y') : 'N/A';
                 $expiryCarbon = null;
 
                 if ($hasMemberships) {
@@ -285,7 +312,8 @@ class WhiteLabelClientController extends Controller
                         $planPrice = isset($memb->price) ? (float) $memb->price : null;
                         $paymentMethod = !empty($memb->payment_method) ? $memb->payment_method : $paymentMethod;
                         if (!empty($memb->start_date)) {
-                            $startLabel = \Carbon\Carbon::parse($memb->start_date)->format('M d, Y');
+                            $startCarbon = \Carbon\Carbon::parse($memb->start_date);
+                            $startLabel = $startCarbon->format('M d, Y');
                         }
                         if (!empty($memb->expire_date)) {
                             $expiryCarbon = \Carbon\Carbon::parse($memb->expire_date);
@@ -303,7 +331,7 @@ class WhiteLabelClientController extends Controller
                     }
                 }
 
-                $exp = $this->computeExpiryMetrics($expiryCarbon);
+                $exp = $this->computeExpiryMetrics($expiryCarbon, $startCarbon, $billingTerm);
                 $location = implode(', ', array_filter([
                     $tu->city ?? null,
                     $tu->state ?? null,
@@ -360,14 +388,15 @@ class WhiteLabelClientController extends Controller
                         }
                     }
 
+                    $startCarbon = !empty($wc->created_at) ? \Carbon\Carbon::parse($wc->created_at) : null;
                     $expiryCarbon = null;
                     if (!empty($wc->expire_date)) {
                         $expiryCarbon = \Carbon\Carbon::parse($wc->expire_date);
                     } elseif (!empty($wc->expires_at)) {
                         $expiryCarbon = \Carbon\Carbon::parse($wc->expires_at);
                     }
-                    $exp = $this->computeExpiryMetrics($expiryCarbon);
-                    $joined = !empty($wc->created_at) ? \Carbon\Carbon::parse($wc->created_at)->format('M d, Y') : 'N/A';
+                    $exp = $this->computeExpiryMetrics($expiryCarbon, $startCarbon, 'Monthly');
+                    $joined = $startCarbon ? $startCarbon->format('M d, Y') : 'N/A';
 
                     $clients[] = [
                         'id'             => 'wb_' . $wc->id,
@@ -431,30 +460,39 @@ class WhiteLabelClientController extends Controller
                 $teamRow = $hasTeams ? DB::table("{$dbName}.teams")->where('owner', $tu->id)->first() : null;
                 $planTitle = 'Starter';
                 $planPrice = null;
+                $waBillingTerm = 'Monthly';
                 if ($hasPlans && !empty($tu->plan_id)) {
                     $plan = DB::table("{$dbName}.plans")->where('id', $tu->plan_id)->first();
                     if ($plan) {
                         $planTitle = $plan->name ?? $planTitle;
                         $planPrice = isset($plan->price) ? (float) $plan->price : null;
+                        if (isset($plan->type)) {
+                            $waBillingTerm = ((int) $plan->type === 2) ? 'Yearly' : 'Monthly';
+                        }
                     }
                 }
 
-                $joined = 'N/A';
+                $joinedCarbon = null;
                 if (!empty($tu->created) && is_numeric($tu->created)) {
-                    $joined = \Carbon\Carbon::createFromTimestamp((int) $tu->created)->format('M d, Y');
+                    $joinedCarbon = \Carbon\Carbon::createFromTimestamp((int) $tu->created);
                 } elseif (!empty($tu->created_at)) {
-                    $joined = \Carbon\Carbon::parse($tu->created_at)->format('M d, Y');
+                    $joinedCarbon = \Carbon\Carbon::parse($tu->created_at);
                 }
+                $joined = $joinedCarbon ? $joinedCarbon->format('M d, Y') : 'N/A';
 
-                $exp = ['label' => 'Not Set', 'days_left' => null, 'is_expired' => false];
+                $expCarbon = null;
+                $isLifetime = false;
                 if (isset($tu->expiration_date) && is_numeric($tu->expiration_date)) {
                     $expTs = (int) $tu->expiration_date;
                     if ($expTs === -1) {
-                        $exp = ['label' => 'Lifetime / Unlimited', 'days_left' => null, 'is_expired' => false];
+                        $isLifetime = true;
                     } elseif ($expTs > 0) {
-                        $exp = $this->computeExpiryMetrics(\Carbon\Carbon::createFromTimestamp($expTs));
+                        $expCarbon = \Carbon\Carbon::createFromTimestamp($expTs);
                     }
                 }
+                $exp = $isLifetime
+                    ? ['label' => 'Lifetime / Unlimited', 'days_left' => null, 'is_expired' => false]
+                    : $this->computeExpiryMetrics($expCarbon, $joinedCarbon, $waBillingTerm);
 
                 $name = trim((string) ($tu->fullname ?? ''));
                 if ($name === '') {
@@ -480,7 +518,7 @@ class WhiteLabelClientController extends Controller
                     'db_name'        => $dbName,
                     'plan'           => $planTitle,
                     'price'          => $planPrice,
-                    'billing_term'   => 'Subscription',
+                    'billing_term'   => $waBillingTerm,
                     'payment_method' => 'Portal / Gateway',
                     'status'         => in_array($statusVal, [1, 2], true) ? 'Active' : 'Inactive',
                     'joined'         => $joined,

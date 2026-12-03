@@ -65,14 +65,14 @@
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/10">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Start Date</p>
                     <p class="text-sm font-bold text-white mt-1">
-                        {{ $currentSubscription->starts_at ? $currentSubscription->starts_at->format('M d, Y') : ($agency->created_at ? $agency->created_at->format('M d, Y') : 'N/A') }}
+                        {{ $effectiveStartDate ? $effectiveStartDate->format('M d, Y') : 'N/A' }}
                     </p>
                 </div>
 
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/10">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Expiry Date</p>
                     <p class="text-sm font-bold {{ $isExpired ? 'text-rose-300' : 'text-white' }} mt-1">
-                        {{ $currentSubscription->ends_at ? $currentSubscription->ends_at->format('M d, Y') : 'No Expiry Set' }}
+                        {{ $effectiveEndDate ? $effectiveEndDate->format('M d, Y') : 'Lifetime / Ongoing' }}
                     </p>
                 </div>
 
@@ -174,14 +174,14 @@
                     <tbody class="divide-y divide-slate-100 text-xs">
                         @foreach($subscriptions as $sub)
                             @php
-                                $subExpired = $sub->ends_at && $sub->ends_at->isPast();
+                                $subExpired = $sub->effective_ends_at && $sub->effective_ends_at->isPast();
                             @endphp
                             <tr class="hover:bg-slate-50 transition-colors">
                                 <td class="py-4 font-bold text-slate-900">{{ $sub->plan->name ?? 'White Label Panel' }}</td>
                                 <td class="py-4 uppercase text-indigo-600 font-bold">{{ $sub->billing_cycle ?? 'Yearly' }}</td>
                                 <td class="py-4 font-extrabold text-emerald-600">₹{{ number_format((float) $sub->amount, 2) }}</td>
-                                <td class="py-4 text-slate-600">{{ $sub->starts_at ? $sub->starts_at->format('M d, Y') : 'N/A' }}</td>
-                                <td class="py-4 text-slate-600">{{ $sub->ends_at ? $sub->ends_at->format('M d, Y') : 'No Expiry' }}</td>
+                                <td class="py-4 text-slate-600">{{ $sub->effective_starts_at ? $sub->effective_starts_at->format('M d, Y') : 'N/A' }}</td>
+                                <td class="py-4 text-slate-600">{{ $sub->effective_ends_at ? $sub->effective_ends_at->format('M d, Y') : 'Lifetime' }}</td>
                                 <td class="py-4">
                                     @if($subExpired)
                                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">Expired</span>
