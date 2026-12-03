@@ -2,14 +2,6 @@
 
 @section('title', 'End-Clients Directory')
 
-@section('header_actions')
-    <button onclick="document.getElementById('addClientModal').classList.remove('hidden')" 
-            class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-lg shadow-blue-600/30 flex items-center space-x-1.5 transition-all whitespace-nowrap">
-        <i data-lucide="plus" class="w-4 h-4"></i>
-        <span>Add New Client</span>
-    </button>
-@endsection
-
 @section('content')
 <div class="space-y-6">
     <!-- Top Header & Actions -->
@@ -23,11 +15,6 @@
             </div>
             <p class="text-xs text-slate-500 mt-1">Unified client directory across Ecombuilder, Website Builder, and WhatsApp Bulk.</p>
         </div>
-        <button onclick="document.getElementById('addClientModal').classList.remove('hidden')" 
-                class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-600/30 flex items-center space-x-1.5 self-start sm:self-auto transition-all">
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Add New Client</span>
-        </button>
     </div>
 
     <!-- Filter Bar: Product Filter Pills & Search -->
@@ -160,7 +147,7 @@
                     @empty
                         <tr>
                             <td colspan="8" class="py-10 text-center text-slate-400 text-xs font-medium">
-                                No end-clients onboarded yet across your products. Click <strong>Add New Client</strong> to add one!
+                                No end-clients onboarded yet across your products.
                             </td>
                         </tr>
                     @endforelse
@@ -278,55 +265,6 @@
                 </button>
             </div>
         </div>
-    </div>
-</div>
-
-<!-- Add Client Modal -->
-<div id="addClientModal" class="fixed inset-0 z-[100] hidden bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl">
-        <div class="flex items-center justify-between mb-6">
-            <h3 class="text-lg font-bold text-slate-900 font-heading">Onboard New End-Client</h3>
-            <button onclick="document.getElementById('addClientModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
-                <i data-lucide="x" class="w-5 h-5"></i>
-            </button>
-        </div>
-
-        <form action="{{ route('whitelabel.clients.store') }}" method="POST" class="space-y-4">
-            @csrf
-            <div>
-                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Client Full Name / Business Name</label>
-                <input type="text" name="name" placeholder="John Doe / My Business Store" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900">
-            </div>
-
-            <div>
-                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Email Address</label>
-                <input type="email" name="email" placeholder="client@example.com" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900">
-            </div>
-
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Select SaaS Product</label>
-                    <select name="product_id" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900">
-                        @foreach($products as $p)
-                            <option value="{{ $p->id }}" {{ $p->slug === 'launchshop' ? 'selected' : '' }}>{{ $p->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Subscription Plan</label>
-                    <select name="plan" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900">
-                        <option value="Growth">Growth Plan</option>
-                        <option value="Starter">Starter Plan</option>
-                        <option value="Enterprise">Enterprise Plan</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="pt-4 flex items-center justify-end space-x-3">
-                <button type="button" onclick="document.getElementById('addClientModal').classList.add('hidden')" class="px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800">Cancel</button>
-                <button type="submit" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-600/30">Onboard Client</button>
-            </div>
-        </form>
     </div>
 </div>
 @endpush
