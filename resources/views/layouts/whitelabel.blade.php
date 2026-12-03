@@ -125,7 +125,7 @@
                     <a href="{{ route('whitelabel.subscriptions.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.subscriptions.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="repeat" class="w-4 h-4"></i>
-                        <span>Subscriptions</span>
+                        <span>My Subscription</span>
                     </a>
 
                     <a href="{{ route('whitelabel.team.index') }}" 

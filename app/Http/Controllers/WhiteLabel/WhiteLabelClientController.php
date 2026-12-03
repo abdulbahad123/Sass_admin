@@ -29,10 +29,10 @@ class WhiteLabelClientController extends Controller
             ->get();
 
         if ($agencyProducts->isEmpty()) {
-            $allProds = DB::table('products')->get();
+            $allProds = DB::table('products')->where('is_active', true)->get();
             $agencyProducts = collect();
             foreach ($allProds as $p) {
-                $agencyProducts->push((object)[
+                $agencyProducts->push((object) [
                     'product_id'   => $p->id,
                     'product_name' => $p->name,
                     'product_slug' => $p->slug,
@@ -43,96 +43,97 @@ class WhiteLabelClientController extends Controller
 
         $clients = [];
         $productCounts = [];
+        $seenKeys = [];
 
         foreach ($agencyProducts as $ap) {
-            $prodName = $ap->product_name ?? 'Launchshop';
-            $prodSlug = $ap->product_slug ?? 'launchshop';
+            $meta = $this->normalizeProductMeta((string) ($ap->product_slug ?? ''), (string) ($ap->product_name ?? ''));
+            $prodName = $meta['name'];
+            $prodSlug = $meta['slug'];
 
-            $dbCandidates = \App\Services\DatabaseProvisioningService::candidateAgencyDatabases(
-                $agency,
-                (string) $prodSlug,
-                $ap->db_name ?? null
-            );
-
-            $foundDb = null;
-            foreach ($dbCandidates as $cand) {
-                try {
-                    $rows = DB::select("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?", [$cand]);
-                    if (!empty($rows)) {
-                        $foundDb = $cand;
-                        break;
-                    }
-                } catch (\Throwable $e) {}
+            if (!isset($productCounts[$prodName])) {
+                $productCounts[$prodName] = 0;
             }
 
-            if ($foundDb) {
-                try {
-                    // Exclude theme preview template users (preview_template = 1) so only real end-clients are counted
-                    $tenantUsers = DB::table("{$foundDb}.users")
-                        ->where(function ($q) {
-                            $q->whereNull('preview_template')
-                              ->orWhere('preview_template', 0)
-                              ->orWhere('preview_template', '0')
-                              ->orWhere('preview_template', '');
-                        })
-                        ->get();
-                    foreach ($tenantUsers as $tu) {
-                        $name = trim(($tu->first_name ?? '') . ' ' . ($tu->last_name ?? ''));
-                        if (empty($name)) {
-                            $name = $tu->username ?? $tu->email ?? 'Client';
-                        }
-                        $status = ($tu->status ?? 1) == 1 ? 'Active' : 'Inactive';
+            $foundDb = $this->resolveStrictProductDb($agency, $prodSlug, $ap->db_name ?? null);
+            if (!$foundDb) {
+                continue;
+            }
 
-                        // Fetch real plan title from memberships
-                        $planTitle = 'Standard';
-                        try {
-                            $memb = DB::table("{$foundDb}.memberships")
-                                ->where('user_id', $tu->id)
-                                ->orderBy('id', 'desc')
-                                ->first();
-                            if ($memb) {
-                                $pkg = DB::table("{$foundDb}.packages")->where('id', $memb->package_id)->first();
-                                if ($pkg) {
-                                    $planTitle = $pkg->title;
-                                }
-                            }
-                        } catch (\Throwable $mEx) {}
-
-                        $clients[] = [
-                            'id'           => $tu->id,
-                            'name'         => $name,
-                            'contact'      => $tu->username ?? $name,
-                            'email'        => $tu->email ?? 'N/A',
-                            'product_name' => $prodName,
-                            'product_id'   => $ap->product_id,
-                            'plan'         => $planTitle,
-                            'status'       => $status,
-                            'joined'       => !empty($tu->created_at) ? \Carbon\Carbon::parse($tu->created_at)->format('M d, Y') : now()->format('M d, Y'),
-                        ];
-
-                        if (!isset($productCounts[$prodName])) {
-                            $productCounts[$prodName] = 0;
-                        }
+            // Extract Website Builder clients from wb_customers (and fallback users)
+            if ($prodSlug === 'website-builder') {
+                $wbClients = $this->fetchWebsiteBuilderClients($foundDb, $ap->product_id, $prodName, $prodSlug);
+                foreach ($wbClients as $c) {
+                    $key = $prodSlug . '|' . strtolower((string) $c['email']);
+                    if (!isset($seenKeys[$key])) {
+                        $seenKeys[$key] = true;
+                        $clients[] = $c;
                         $productCounts[$prodName]++;
                     }
-                } catch (\Throwable $e) {}
+                }
+                continue;
+            }
+
+            // Extract WhatsApp Bulk clients from users + plans + teams
+            if ($prodSlug === 'whatsappbulk') {
+                $waClients = $this->fetchWhatsappBulkClients($foundDb, $ap->product_id, $prodName, $prodSlug);
+                foreach ($waClients as $c) {
+                    $key = $prodSlug . '|' . strtolower((string) $c['email']);
+                    if (!isset($seenKeys[$key])) {
+                        $seenKeys[$key] = true;
+                        $clients[] = $c;
+                        $productCounts[$prodName]++;
+                    }
+                }
+                continue;
+            }
+
+            // Extract Ecombuilder (Launchshop) clients from users + memberships + packages
+            $lsClients = $this->fetchLaunchshopClients($foundDb, $ap->product_id, $prodName, $prodSlug);
+            foreach ($lsClients as $c) {
+                $key = $prodSlug . '|' . strtolower((string) $c['email']);
+                if (!isset($seenKeys[$key])) {
+                    $seenKeys[$key] = true;
+                    $clients[] = $c;
+                    $productCounts[$prodName]++;
+                }
             }
         }
 
-        // Include local clients from Sass Admin DB
+        // Include locally onboarded agency clients that are not yet present in tenant DBs
         $localUsers = User::where('agency_id', $agency->id ?? 0)->where('role', 'client')->with('product')->get();
         foreach ($localUsers as $lu) {
-            $pName = $lu->product->name ?? 'Launchshop';
+            $meta = $this->normalizeProductMeta((string) ($lu->product->slug ?? 'launchshop'), (string) ($lu->product->name ?? 'Ecombuilder'));
+            $pName = $meta['name'];
+            $pSlug = $meta['slug'];
+            $key = $pSlug . '|' . strtolower((string) $lu->email);
+            if (isset($seenKeys[$key])) {
+                continue;
+            }
+            $seenKeys[$key] = true;
+
             $clients[] = [
-                'id'           => 'local_' . $lu->id,
-                'name'         => $lu->name,
-                'contact'      => $lu->name,
-                'email'        => $lu->email,
-                'product_name' => $pName,
-                'product_id'   => $lu->product_id,
-                'plan'         => 'Growth',
-                'status'       => ucfirst($lu->status ?? 'active'),
-                'joined'       => $lu->created_at ? $lu->created_at->format('M d, Y') : now()->format('M d, Y'),
+                'id'             => 'local_' . $lu->id,
+                'name'           => $lu->name,
+                'contact'        => $lu->name,
+                'email'          => $lu->email,
+                'phone'          => $lu->phone ?? 'N/A',
+                'company'        => $lu->name,
+                'domain'         => '',
+                'location'       => 'India',
+                'product_name'   => $pName,
+                'product_slug'   => $pSlug,
+                'product_id'     => $lu->product_id,
+                'db_name'        => 'Local Directory',
+                'plan'           => 'Growth',
+                'price'          => null,
+                'billing_term'   => 'Yearly',
+                'payment_method' => 'Manual / Agency',
+                'status'         => ucfirst($lu->status ?? 'active'),
+                'joined'         => $lu->created_at ? $lu->created_at->format('M d, Y') : now()->format('M d, Y'),
+                'start_date'     => $lu->created_at ? $lu->created_at->format('M d, Y') : now()->format('M d, Y'),
+                'expiry_date'    => 'Not Set',
+                'days_left'      => null,
+                'is_expired'     => false,
             ];
 
             if (!isset($productCounts[$pName])) {
@@ -144,6 +145,354 @@ class WhiteLabelClientController extends Controller
         $products = Product::where('is_active', true)->get();
 
         return view('whitelabel.clients.index', compact('user', 'agency', 'clients', 'products', 'productCounts'));
+    }
+
+    private function normalizeProductMeta(string $slug, string $name): array
+    {
+        $combined = strtolower(trim($slug . ' ' . $name));
+        if (str_contains($combined, 'whatsapp') || str_contains($combined, 'bulk')) {
+            return ['slug' => 'whatsappbulk', 'name' => 'WhatsApp Bulk'];
+        }
+        if (str_contains($combined, 'website') || str_contains($combined, 'webbuild') || str_contains($combined, 'builder')) {
+            return ['slug' => 'website-builder', 'name' => 'Website Builder'];
+        }
+        return ['slug' => 'launchshop', 'name' => 'Ecombuilder'];
+    }
+
+    private function resolveStrictProductDb(Agency $agency, string $canonicalSlug, ?string $explicitDbName): ?string
+    {
+        $cpanelUser = \App\Services\DatabaseProvisioningService::resolveCpanelUser();
+        $prefix = $cpanelUser !== '' ? "{$cpanelUser}_" : '';
+        $agencySlug = strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $agency->slug));
+
+        $candidates = [];
+        if (!empty($explicitDbName)) {
+            $candidates[] = $explicitDbName;
+        }
+        $candidates[] = \App\Services\DatabaseProvisioningService::buildAgencyProductDbName($agency, $canonicalSlug);
+
+        $suffixes = match ($canonicalSlug) {
+            'launchshop'      => ['launchshop'],
+            'website-builder' => ['webbuild', 'websitebuilder', 'website_builder', 'website-builder'],
+            'whatsappbulk'    => ['whatsapp', 'whatsappbulk', 'whatsapp_bulk', 'whatsapp-bulk'],
+            default           => [$canonicalSlug],
+        };
+
+        foreach ($suffixes as $sfx) {
+            $candidates[] = "{$prefix}ps_{$agencySlug}_{$sfx}";
+        }
+
+        // Only allow primary saasreselling fallback when current agency itself IS saasreselling
+        $isMainSaasReselling = ($agencySlug === 'saasreselling' || str_contains(strtolower((string) $agency->custom_domain), 'saasreselling'));
+        if ($isMainSaasReselling && $canonicalSlug === 'whatsappbulk') {
+            $candidates[] = \App\Services\DatabaseProvisioningService::defaultWhatsappDbName();
+        }
+        if ($isMainSaasReselling && $canonicalSlug === 'launchshop') {
+            $candidates[] = \App\Services\DatabaseProvisioningService::defaultLaunchshopDbName();
+        }
+
+        foreach (array_values(array_unique(array_filter($candidates))) as $cand) {
+            try {
+                $rows = DB::select("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?", [$cand]);
+                if (!empty($rows)) {
+                    return $cand;
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        return null;
+    }
+
+    private function schemaHasTable(string $dbName, string $table): bool
+    {
+        try {
+            $rows = DB::select(
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+                [$dbName, $table]
+            );
+            return !empty($rows);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    private function schemaHasColumn(string $dbName, string $table, string $column): bool
+    {
+        try {
+            $rows = DB::select(
+                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                [$dbName, $table, $column]
+            );
+            return !empty($rows);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    private function computeExpiryMetrics(?\Carbon\Carbon $expiryCarbon): array
+    {
+        if (!$expiryCarbon) {
+            return ['label' => 'Not Set', 'days_left' => null, 'is_expired' => false];
+        }
+        $daysLeft = (int) now()->startOfDay()->diffInDays($expiryCarbon->copy()->startOfDay(), false);
+        return [
+            'label'      => $expiryCarbon->format('M d, Y'),
+            'days_left'  => $daysLeft,
+            'is_expired' => $daysLeft < 0,
+        ];
+    }
+
+    private function fetchLaunchshopClients(string $dbName, ?int $productId, string $prodName, string $prodSlug): array
+    {
+        if (!$this->schemaHasTable($dbName, 'users')) {
+            return [];
+        }
+
+        $clients = [];
+        try {
+            $query = DB::table("{$dbName}.users");
+            if ($this->schemaHasColumn($dbName, 'users', 'preview_template')) {
+                $query->where(function ($q) {
+                    $q->whereNull('preview_template')
+                      ->orWhere('preview_template', 0)
+                      ->orWhere('preview_template', '0')
+                      ->orWhere('preview_template', '');
+                });
+            }
+            $tenantUsers = $query->orderByDesc('id')->get();
+            $hasMemberships = $this->schemaHasTable($dbName, 'memberships');
+            $hasPackages = $this->schemaHasTable($dbName, 'packages');
+
+            foreach ($tenantUsers as $tu) {
+                $name = trim(($tu->first_name ?? '') . ' ' . ($tu->last_name ?? ''));
+                if (empty($name)) {
+                    $name = $tu->shop_name ?? $tu->username ?? $tu->email ?? 'Client';
+                }
+
+                $planTitle = 'Standard';
+                $planPrice = null;
+                $billingTerm = 'Yearly';
+                $paymentMethod = 'Online / Razorpay';
+                $startLabel = !empty($tu->created_at) ? \Carbon\Carbon::parse($tu->created_at)->format('M d, Y') : 'N/A';
+                $expiryCarbon = null;
+
+                if ($hasMemberships) {
+                    $memb = DB::table("{$dbName}.memberships")
+                        ->where('user_id', $tu->id)
+                        ->orderByDesc('id')
+                        ->first();
+                    if ($memb) {
+                        $planPrice = isset($memb->price) ? (float) $memb->price : null;
+                        $paymentMethod = !empty($memb->payment_method) ? $memb->payment_method : $paymentMethod;
+                        if (!empty($memb->start_date)) {
+                            $startLabel = \Carbon\Carbon::parse($memb->start_date)->format('M d, Y');
+                        }
+                        if (!empty($memb->expire_date)) {
+                            $expiryCarbon = \Carbon\Carbon::parse($memb->expire_date);
+                        }
+                        if ($hasPackages && !empty($memb->package_id)) {
+                            $pkg = DB::table("{$dbName}.packages")->where('id', $memb->package_id)->first();
+                            if ($pkg) {
+                                $planTitle = $pkg->title ?? $planTitle;
+                                $billingTerm = ucfirst((string) ($pkg->term ?? $billingTerm));
+                                if (($planPrice === null || $planPrice <= 0) && isset($pkg->price)) {
+                                    $planPrice = (float) $pkg->price;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                $exp = $this->computeExpiryMetrics($expiryCarbon);
+                $location = implode(', ', array_filter([
+                    $tu->city ?? null,
+                    $tu->state ?? null,
+                    $tu->country ?? null,
+                ])) ?: 'India';
+
+                $clients[] = [
+                    'id'             => 'ls_' . $tu->id,
+                    'name'           => $name,
+                    'contact'        => $tu->username ?? $name,
+                    'email'          => $tu->email ?? 'N/A',
+                    'phone'          => !empty($tu->phone) ? trim((string) $tu->phone) : 'N/A',
+                    'company'        => $tu->shop_name ?? '',
+                    'domain'         => !empty($tu->username) ? $tu->username : '',
+                    'location'       => $location,
+                    'product_name'   => $prodName,
+                    'product_slug'   => $prodSlug,
+                    'product_id'     => $productId,
+                    'db_name'        => $dbName,
+                    'plan'           => $planTitle,
+                    'price'          => $planPrice,
+                    'billing_term'   => $billingTerm,
+                    'payment_method' => $paymentMethod,
+                    'status'         => ($tu->status ?? 1) == 1 ? 'Active' : 'Inactive',
+                    'joined'         => !empty($tu->created_at) ? \Carbon\Carbon::parse($tu->created_at)->format('M d, Y') : 'N/A',
+                    'start_date'     => $startLabel,
+                    'expiry_date'    => $exp['label'],
+                    'days_left'      => $exp['days_left'],
+                    'is_expired'     => $exp['is_expired'],
+                ];
+            }
+        } catch (\Throwable $e) {}
+
+        return $clients;
+    }
+
+    private function fetchWebsiteBuilderClients(string $dbName, ?int $productId, string $prodName, string $prodSlug): array
+    {
+        $clients = [];
+        try {
+            $hasWbCustomers = $this->schemaHasTable($dbName, 'wb_customers');
+            $hasWbPackages = $this->schemaHasTable($dbName, 'wb_packages');
+
+            if ($hasWbCustomers) {
+                $wbCustomers = DB::table("{$dbName}.wb_customers")->orderByDesc('id')->get();
+                foreach ($wbCustomers as $wc) {
+                    $planTitle = 'Starter';
+                    $planPrice = null;
+                    if ($hasWbPackages && !empty($wc->package_id)) {
+                        $pkg = DB::table("{$dbName}.wb_packages")->where('id', $wc->package_id)->first();
+                        if ($pkg) {
+                            $planTitle = $pkg->name ?? $planTitle;
+                            $planPrice = isset($pkg->monthly_price) ? (float) $pkg->monthly_price : null;
+                        }
+                    }
+
+                    $expiryCarbon = null;
+                    if (!empty($wc->expire_date)) {
+                        $expiryCarbon = \Carbon\Carbon::parse($wc->expire_date);
+                    } elseif (!empty($wc->expires_at)) {
+                        $expiryCarbon = \Carbon\Carbon::parse($wc->expires_at);
+                    }
+                    $exp = $this->computeExpiryMetrics($expiryCarbon);
+                    $joined = !empty($wc->created_at) ? \Carbon\Carbon::parse($wc->created_at)->format('M d, Y') : 'N/A';
+
+                    $clients[] = [
+                        'id'             => 'wb_' . $wc->id,
+                        'name'           => trim((string) ($wc->name ?? '')) ?: ($wc->company_name ?? $wc->email ?? 'Client'),
+                        'contact'        => $wc->company_name ?? $wc->username ?? $wc->name ?? 'N/A',
+                        'email'          => $wc->email ?? 'N/A',
+                        'phone'          => !empty($wc->phone) ? trim((string) $wc->phone) : 'N/A',
+                        'company'        => $wc->company_name ?? '',
+                        'domain'         => !empty($wc->custom_domain) ? $wc->custom_domain : ($wc->subdomain ?? ''),
+                        'location'       => 'India',
+                        'product_name'   => $prodName,
+                        'product_slug'   => $prodSlug,
+                        'product_id'     => $productId,
+                        'db_name'        => $dbName,
+                        'plan'           => $planTitle,
+                        'price'          => $planPrice,
+                        'billing_term'   => 'Monthly',
+                        'payment_method' => 'Agency Portal',
+                        'status'         => ($wc->status ?? 1) == 1 ? 'Active' : 'Inactive',
+                        'joined'         => $joined,
+                        'start_date'     => $joined,
+                        'expiry_date'    => $exp['label'],
+                        'days_left'      => $exp['days_left'],
+                        'is_expired'     => $exp['is_expired'],
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        return $clients;
+    }
+
+    private function fetchWhatsappBulkClients(string $dbName, ?int $productId, string $prodName, string $prodSlug): array
+    {
+        if (!$this->schemaHasTable($dbName, 'users')) {
+            return [];
+        }
+
+        $clients = [];
+        try {
+            $hasPlans = $this->schemaHasTable($dbName, 'plans');
+            $hasTeams = $this->schemaHasTable($dbName, 'teams');
+
+            $users = DB::table("{$dbName}.users")
+                ->where(function ($q) {
+                    $q->whereNull('role')->orWhere('role', '!=', 2);
+                })
+                ->where('email', '!=', 'admin@admin.com')
+                ->orderByDesc('id')
+                ->get();
+
+            foreach ($users as $tu) {
+                $tuData = [];
+                if (!empty($tu->data) && is_string($tu->data)) {
+                    $decoded = json_decode($tu->data, true);
+                    if (is_array($decoded)) {
+                        $tuData = $decoded;
+                    }
+                }
+
+                $teamRow = $hasTeams ? DB::table("{$dbName}.teams")->where('owner', $tu->id)->first() : null;
+                $planTitle = 'Starter';
+                $planPrice = null;
+                if ($hasPlans && !empty($tu->plan_id)) {
+                    $plan = DB::table("{$dbName}.plans")->where('id', $tu->plan_id)->first();
+                    if ($plan) {
+                        $planTitle = $plan->name ?? $planTitle;
+                        $planPrice = isset($plan->price) ? (float) $plan->price : null;
+                    }
+                }
+
+                $joined = 'N/A';
+                if (!empty($tu->created) && is_numeric($tu->created)) {
+                    $joined = \Carbon\Carbon::createFromTimestamp((int) $tu->created)->format('M d, Y');
+                } elseif (!empty($tu->created_at)) {
+                    $joined = \Carbon\Carbon::parse($tu->created_at)->format('M d, Y');
+                }
+
+                $exp = ['label' => 'Not Set', 'days_left' => null, 'is_expired' => false];
+                if (isset($tu->expiration_date) && is_numeric($tu->expiration_date)) {
+                    $expTs = (int) $tu->expiration_date;
+                    if ($expTs === -1) {
+                        $exp = ['label' => 'Lifetime / Unlimited', 'days_left' => null, 'is_expired' => false];
+                    } elseif ($expTs > 0) {
+                        $exp = $this->computeExpiryMetrics(\Carbon\Carbon::createFromTimestamp($expTs));
+                    }
+                }
+
+                $name = trim((string) ($tu->fullname ?? ''));
+                if ($name === '') {
+                    $name = trim(($tu->first_name ?? '') . ' ' . ($tu->last_name ?? ''));
+                }
+                if ($name === '') {
+                    $name = $tu->username ?? $tu->email ?? 'Client';
+                }
+
+                $statusVal = (int) ($tu->status ?? 1);
+                $clients[] = [
+                    'id'             => 'wa_' . $tu->id,
+                    'name'           => $name,
+                    'contact'        => $tu->username ?? $name,
+                    'email'          => $tu->email ?? 'N/A',
+                    'phone'          => $tu->phone ?? ($tuData['phone'] ?? 'N/A'),
+                    'company'        => $teamRow->name ?? '',
+                    'domain'         => '',
+                    'location'       => $tu->timezone ?? 'Asia/Kolkata',
+                    'product_name'   => $prodName,
+                    'product_slug'   => $prodSlug,
+                    'product_id'     => $productId,
+                    'db_name'        => $dbName,
+                    'plan'           => $planTitle,
+                    'price'          => $planPrice,
+                    'billing_term'   => 'Subscription',
+                    'payment_method' => 'Portal / Gateway',
+                    'status'         => in_array($statusVal, [1, 2], true) ? 'Active' : 'Inactive',
+                    'joined'         => $joined,
+                    'start_date'     => $joined,
+                    'expiry_date'    => $exp['label'],
+                    'days_left'      => $exp['days_left'],
+                    'is_expired'     => $exp['is_expired'],
+                ];
+            }
+        } catch (\Throwable $e) {}
+
+        return $clients;
     }
 
     public function store(Request $request)
