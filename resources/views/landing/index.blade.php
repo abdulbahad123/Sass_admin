@@ -1366,13 +1366,13 @@
                 </h2>
             </div>
 
-            <!-- Monthly / Midterm / Yearly Toggle with Save 27% curved badge -->
+            <!-- Monthly / Offyearly / Yearly Toggle with Save 27% curved badge -->
             <div class="flex flex-col items-center justify-center mb-8">
                 <div class="flex items-center space-x-4">
                     <div class="bg-white dark:bg-[#0B0F19] p-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm flex items-center relative">
                         <div id="pricingToggleBg" class="absolute left-1.5 top-1.5 bottom-1.5 w-[95px] btn-gradient rounded-full transition-all duration-300 ease-in-out" style="transform: translateX(190px);"></div>
                         <button type="button" id="toggleMonthlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('monthly')">Monthly</button>
-                        <button type="button" id="toggleMidtermBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('midterm')">Midterm</button>
+                        <button type="button" id="toggleMidtermBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('midterm')">Offyearly</button>
                         <button type="button" id="toggleYearlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-white transition-colors duration-300" onclick="window.setPricingPlan('yearly')">Yearly</button>
                     </div>
                     <div class="text-xs font-extrabold text-[#ff3d00] flex items-center gap-1 bg-orange-100 dark:bg-orange-950/60 px-3 py-1 rounded-full border border-orange-200 dark:border-orange-800 shadow-xs">
@@ -2134,7 +2134,7 @@
 
 
                 <!-- Col 4: Policies (Task 2 & 3: Matching saasreselling.in) -->
-                <div class="col-span-1 lg:col-span-2 space-y-3">
+                <div class="col-span-2 lg:col-span-5 space-y-3">
                     <h5 class="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">Policies</h5>
                     <ul class="space-y-2 text-xs font-medium text-slate-600 dark:text-slate-300">
                         <li><a href="{{ url('/privacy-policy') }}" class="hover:text-[#ff3d00] transition-colors">Privacy Policy</a></li>
@@ -2144,24 +2144,14 @@
                     </ul>
                 </div>
 
-                <!-- Col 5: Ready to Launch Whitelabel Graphic (Task 1: Desktop Only - Hidden on Mobile) -->
-                <div class="hidden lg:flex col-span-2 sm:col-span-2 lg:col-span-3 flex-col items-center lg:items-end justify-center pt-2 lg:pt-0">
-                    <a href="#pricing" class="whitelabel-launch-wrapper relative inline-block group" title="Ready to Launch Your White-Label Platform">
-                        <img src="{{ asset('images/ready_to_launch_whitelabel.png') }}" 
-                             alt="Ready to Launch White-Label SaaS Platform" 
-                             class="whitelabel-launch-img w-full max-w-[200px] sm:max-w-[230px] lg:max-w-[260px] h-auto object-contain block"
-                             loading="lazy">
-                    </a>
-                </div>
-
             </div>
 
             <!-- Bottom Copyright: Clean Only (Task 1: Policies are in the 4th Column above) -->
             <div class="pt-6 flex flex-col sm:flex-row items-center justify-center text-center font-medium text-slate-600 dark:text-white text-[14.5px]">
                 <p class="text-slate-600 dark:text-white text-[14.5px] font-medium m-0 text-center">
-                    &copy; copyrights saasreselling , all rights reserved
+                    &copy; {{ date('Y') }} SaaSReselling. All Rights Reserved.
                     @if(empty($data['lp_hide_developer_attribution']))
-                        developed by <a href="https://nooryak.com/" target="_blank" rel="noopener noreferrer" class="text-slate-900 dark:text-white underline font-bold hover:text-[#ff3d00] dark:hover:text-orange-400 transition-colors">nooryak technologies</a>
+                        Developed by <a href="https://nooryak.com/" target="_blank" rel="noopener noreferrer" class="text-slate-900 dark:text-white underline font-bold hover:text-[#ff3d00] dark:hover:text-orange-400 transition-colors">Nooryak Technologies</a>.
                     @endif
                 </p>
             </div>
@@ -2724,9 +2714,9 @@
                     btnMidterm.classList.add('text-white');
                 }
                 if (priceAmount) priceAmount.textContent = '₹' + pMidterm;
-                if (pricePeriod) pricePeriod.textContent = '/ midterm';
-                if (subtext) subtext.textContent = 'Midterm Plan Selected — Special rate ₹' + pMidterm + ' for multi-month access!';
-                if (includedText) includedText.textContent = 'All features included in midterm plan';
+                if (pricePeriod) pricePeriod.textContent = '/ offyearly';
+                if (subtext) subtext.textContent = 'Offyearly Plan Selected — Special rate ₹' + pMidterm + ' for multi-month access!';
+                if (includedText) includedText.textContent = 'All features included in offyearly plan';
             } else {
                 if (toggleBg) toggleBg.style.transform = 'translateX(190px)';
                 if (btnYearly) {

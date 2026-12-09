@@ -271,9 +271,9 @@
                     <span>Return to SaaSReselling Home</span>
                 </a>
                 <span style="color: #ffffff !important; font-size: 13.5px; font-weight: 500;">
-                    &copy; copyrights saasreselling , all rights reserved
+                    &copy; {{ date('Y') }} SaaSReselling. All Rights Reserved.
                     @if(empty($data['lp_hide_developer_attribution']))
-                        developed by <a href="https://nooryak.com/" target="_blank" rel="noopener noreferrer" style="color: #ffffff !important; text-decoration: underline; font-weight: 700;">nooryak technologies</a>
+                        Developed by <a href="https://nooryak.com/" target="_blank" rel="noopener noreferrer" style="color: #ffffff !important; text-decoration: underline; font-weight: 700;">Nooryak Technologies</a>.
                     @endif
                 </span>
             </div>
@@ -353,9 +353,9 @@
             <!-- Bottom Copyright: Clean Only (Task 1) -->
             <div class="pt-6 flex flex-col sm:flex-row items-center justify-center text-center font-medium text-slate-600 dark:text-white text-[14.5px]">
                 <p class="text-slate-600 dark:text-white text-[14.5px] font-medium m-0 text-center">
-                    &copy; copyrights saasreselling , all rights reserved
+                    &copy; {{ date('Y') }} SaaSReselling. All Rights Reserved.
                     @if(empty($data['lp_hide_developer_attribution']))
-                        developed by <a href="https://nooryak.com/" target="_blank" rel="noopener noreferrer" class="text-slate-900 dark:text-white underline font-bold hover:text-[#ff3d00] dark:hover:text-orange-400 transition-colors">nooryak technologies</a>
+                        Developed by <a href="https://nooryak.com/" target="_blank" rel="noopener noreferrer" class="text-slate-900 dark:text-white underline font-bold hover:text-[#ff3d00] dark:hover:text-orange-400 transition-colors">Nooryak Technologies</a>.
                     @endif
                 </p>
             </div>
