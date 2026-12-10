@@ -61,10 +61,11 @@
             font-family: 'Plus Jakarta Sans', sans-serif;
             background-color: #f8fafc;
             color: #1e293b;
-            overflow-x: hidden !important;
+            overflow-x: clip !important;
             max-width: 100vw !important;
             width: 100% !important;
             position: relative;
+            scroll-padding-top: 104px;
         }
         .font-space, .font-heading, h1, h2, h3, h4, h5, h6 {
             font-family: 'Plus Jakarta Sans', sans-serif !important;
@@ -166,6 +167,40 @@
             background-color: #0B0F19;
             color: #f8fafc;
         }
+        /* Floating Glassmorphic Sticky Navbar */
+        .glass-navbar {
+            background: rgba(255, 255, 255, 0.72);
+            backdrop-filter: blur(18px) saturate(180%);
+            -webkit-backdrop-filter: blur(18px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.85);
+            box-shadow: 0 10px 30px -6px rgba(15, 23, 42, 0.1), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        html.dark .glass-navbar {
+            background: rgba(15, 23, 42, 0.68);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 12px 36px -6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+        #siteHeader.is-scrolled .glass-navbar {
+            background: rgba(255, 255, 255, 0.8);
+            border-color: rgba(226, 232, 240, 0.9);
+            box-shadow: 0 16px 40px -8px rgba(15, 23, 42, 0.16), 0 6px 16px -4px rgba(15, 23, 42, 0.08);
+        }
+        html.dark #siteHeader.is-scrolled .glass-navbar {
+            background: rgba(11, 15, 25, 0.78);
+            border-color: rgba(255, 255, 255, 0.16);
+            box-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        }
+        .glass-mobile-drawer {
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            border: 1px solid rgba(226, 232, 240, 0.9);
+        }
+        html.dark .glass-mobile-drawer {
+            background: rgba(11, 15, 25, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
         /* Fix the dropdowns in dark mode */
         html.dark .group-hover\\:opacity-100 {
             /* If any specific dark mode fixes are needed */
@@ -185,10 +220,10 @@
     </div>
     @endif
 
-    <!-- STICKY NAVBAR -->
-    <header class="sticky top-0 z-50 bg-white/95 dark:bg-[#0B0F19]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-700/80 transition-all duration-300">
-        <div class="max-w-[1340px] mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-20 sm:h-24">
+    <!-- STICKY FLOATING GLASSMORPHIC NAVBAR -->
+    <header id="siteHeader" class="sticky top-0 z-50 w-full px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-2 sm:pb-3 transition-all duration-300">
+        <div class="glass-navbar max-w-[1340px] mx-auto rounded-full px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 sm:h-[74px] transition-all duration-300">
                 <!-- Logo (Increased Size & Dual Dark/White Mode Support) -->
                 @php
                     $lightLogo = !empty($data['lp_header_logo']) ? $data['lp_header_logo'] : null;
@@ -197,28 +232,28 @@
                 <a href="{{ url('/') }}" class="flex items-center space-x-3 py-1">
                     @if($lightLogo || $darkLogo)
                         @if($lightLogo)
-                            <img src="{{ asset($lightLogo) }}" alt="Logo" class="h-14 sm:h-16 lg:h-20 max-h-[72px] w-auto object-contain transition-all {{ $darkLogo ? 'dark:hidden' : '' }}">
+                            <img src="{{ asset($lightLogo) }}" alt="Logo" class="h-10 sm:h-12 lg:h-14 max-h-[56px] w-auto object-contain transition-all {{ $darkLogo ? 'dark:hidden' : '' }}">
                         @endif
                         @if($darkLogo)
-                            <img src="{{ asset($darkLogo) }}" alt="Logo Dark" class="h-14 sm:h-16 lg:h-20 max-h-[72px] w-auto object-contain transition-all hidden dark:block">
+                            <img src="{{ asset($darkLogo) }}" alt="Logo Dark" class="h-10 sm:h-12 lg:h-14 max-h-[56px] w-auto object-contain transition-all hidden dark:block">
                         @endif
                     @else
                         <div class="flex items-center space-x-2.5">
-                            <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl btn-gradient flex items-center justify-center text-white font-bold text-2xl shadow-md shadow-orange-500/20">
-                                <i class="fas fa-layer-group text-xl sm:text-2xl"></i>
+                            <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl btn-gradient flex items-center justify-center text-white font-bold text-xl shadow-md shadow-orange-500/20">
+                                <i class="fas fa-layer-group text-lg sm:text-xl"></i>
                             </div>
-                            <span class="font-heading font-extrabold text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-white">SaaSReselling</span>
+                            <span class="font-heading font-extrabold text-xl sm:text-2xl tracking-tight text-slate-900 dark:text-white">SaaSReselling</span>
                         </div>
                     @endif
                 </a>
 
                 <!-- Desktop Menu Navigation -->
                 <nav class="hidden lg:flex items-center space-x-8 text-sm font-semibold text-slate-600 dark:text-slate-300 relative">
-                    <a href="#hero" class="hover:text-[#ff3d00] transition-colors py-6">Home</a>
+                    <a href="#hero" class="hover:text-[#ff3d00] transition-colors py-5">Home</a>
                     
                     <!-- Solutions Dropdown -->
                     <div class="relative group">
-                        <a href="#about" class="hover:text-[#ff3d00] transition-colors flex items-center py-6 cursor-pointer">
+                        <a href="#about" class="hover:text-[#ff3d00] transition-colors flex items-center py-5 cursor-pointer">
                             Solutions <i class="fas fa-chevron-down text-[10px] ml-1 transition-transform group-hover:rotate-180"></i>
                         </a>
                         <div class="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-[420px] bg-[#0f172a] rounded-2xl border border-slate-700/60 shadow-2xl shadow-slate-950/80 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300 transform translate-y-2 group-hover:translate-y-0 z-50">
@@ -275,12 +310,12 @@
                         </div>
                     </div>
 
-                    <a href="#pricing" class="hover:text-[#ff3d00] transition-colors py-6">Pricing</a>
-                    <a href="#contact" class="hover:text-[#ff3d00] transition-colors py-6">Contact Us</a>
+                    <a href="#pricing" class="hover:text-[#ff3d00] transition-colors py-5">Pricing</a>
+                    <a href="#contact" class="hover:text-[#ff3d00] transition-colors py-5">Contact Us</a>
                     
                     <!-- Resources Dropdown -->
                     <div class="relative group">
-                        <a href="#products" class="hover:text-[#ff3d00] transition-colors flex items-center py-6 cursor-pointer">
+                        <a href="#products" class="hover:text-[#ff3d00] transition-colors flex items-center py-5 cursor-pointer">
                             Resources <i class="fas fa-chevron-down text-[10px] ml-1 transition-transform group-hover:rotate-180"></i>
                         </a>
                         <div class="absolute top-full left-1/2 -translate-x-1/2 mt-0 w-[380px] bg-[#0f172a] rounded-2xl border border-slate-700/60 shadow-2xl shadow-slate-950/80 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300 transform translate-y-2 group-hover:translate-y-0 z-50">
@@ -343,14 +378,14 @@
         </div>
 
         <!-- Mobile Drawer Menu -->
-        <div id="mobileMenu" class="hidden lg:hidden border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F19] px-4 pt-4 pb-6 space-y-3 shadow-lg">
-            <a href="#hero" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:bg-[#1e293b]">Home</a>
-            <a href="#about" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:bg-[#1e293b]">Solutions</a>
-            <a href="#pricing" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:bg-[#1e293b]">Pricing</a>
-            <a href="#products" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:bg-[#1e293b]">Products</a>
-            <a href="#faq" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:bg-[#1e293b]">FAQ</a>
-            <a href="#contact" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:bg-[#1e293b]">Contact Us</a>
-            <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+        <div id="mobileMenu" class="hidden lg:hidden glass-mobile-drawer max-w-[1340px] mx-auto mt-2 rounded-2xl px-4 pt-4 pb-6 space-y-2 shadow-2xl">
+            <a href="#hero" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Home</a>
+            <a href="#about" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Solutions</a>
+            <a href="#pricing" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Pricing</a>
+            <a href="#products" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Products</a>
+            <a href="#faq" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">FAQ</a>
+            <a href="#contact" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Contact Us</a>
+            <div class="pt-4 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
                 <button onclick="window.openDemoModal()" class="block w-full text-center px-4 py-3 rounded-full btn-gradient text-xs font-bold text-white shadow-md">Book Free Live Demo</button>
             </div>
         </div>
@@ -1372,7 +1407,7 @@
                     <div class="bg-white dark:bg-[#0B0F19] p-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm flex items-center relative">
                         <div id="pricingToggleBg" class="absolute left-1.5 top-1.5 bottom-1.5 w-[95px] btn-gradient rounded-full transition-all duration-300 ease-in-out" style="transform: translateX(190px);"></div>
                         <button type="button" id="toggleMonthlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('monthly')">Monthly</button>
-                        <button type="button" id="toggleMidtermBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('midterm')">Offyearly</button>
+                        <button type="button" id="toggleMidtermBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('midterm')">Half-yearly</button>
                         <button type="button" id="toggleYearlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-white transition-colors duration-300" onclick="window.setPricingPlan('yearly')">Yearly</button>
                     </div>
                     <div class="text-xs font-extrabold text-[#ff3d00] flex items-center gap-1 bg-orange-100 dark:bg-orange-950/60 px-3 py-1 rounded-full border border-orange-200 dark:border-orange-800 shadow-xs">
@@ -2598,6 +2633,21 @@
     } else {
         document.documentElement.classList.remove('dark');
     }
+
+    // Sticky glassmorphic header scroll state
+    (function() {
+        const siteHeader = document.getElementById('siteHeader');
+        if (!siteHeader) return;
+        const updateHeaderScroll = () => {
+            if (window.scrollY > 12) {
+                siteHeader.classList.add('is-scrolled');
+            } else {
+                siteHeader.classList.remove('is-scrolled');
+            }
+        };
+        window.addEventListener('scroll', updateHeaderScroll, { passive: true });
+        updateHeaderScroll();
+    })();
 </script>
 
     <!-- BOOK FREE LIVE DEMO MODAL (Task 4: Reference Image 5 Design) -->
