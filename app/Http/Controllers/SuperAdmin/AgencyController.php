@@ -78,7 +78,7 @@ class AgencyController extends Controller
             'primary_color' => 'nullable|string|max:20',
             'max_clients' => 'required|integer|min:1',
             'price_monthly' => 'nullable|numeric|min:0',
-            'billing_cycle' => 'nullable|in:monthly,yearly',
+            'billing_cycle' => 'nullable|in:monthly,6_months,half_yearly,yearly',
             'products' => 'nullable|array',
             'products.*' => 'exists:products,id',
         ]);
@@ -122,9 +122,18 @@ class AgencyController extends Controller
             'status' => 'active',
         ]);
 
-        // Assign subscription with custom price and billing cycle (monthly vs yearly)
+        // Assign subscription with custom price and billing cycle (monthly, 6_months, yearly)
         $priceAmount = $validated['price_monthly'] ?? 2999;
         $billingCycle = $validated['billing_cycle'] ?? 'monthly';
+        if ($billingCycle === 'half_yearly') {
+            $billingCycle = '6_months';
+        }
+        $startsAt = now();
+        $endsAt = match ($billingCycle) {
+            'yearly' => (clone $startsAt)->addYear(),
+            '6_months' => (clone $startsAt)->addMonths(6),
+            default => (clone $startsAt)->addMonth(),
+        };
         $firstPlan = Plan::first();
         Subscription::create([
             'agency_id' => $agency->id,
@@ -132,7 +141,8 @@ class AgencyController extends Controller
             'status' => 'active',
             'billing_cycle' => $billingCycle,
             'amount' => $priceAmount,
-            'starts_at' => now(),
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
         ]);
 
         // Assign products & provision dynamic database + Launchshop tables automatically
@@ -221,7 +231,7 @@ class AgencyController extends Controller
             'status' => 'required|in:active,pending,suspended',
             'max_clients' => 'required|integer|min:1',
             'price_monthly' => 'nullable|numeric|min:0',
-            'billing_cycle' => 'nullable|in:monthly,yearly',
+            'billing_cycle' => 'nullable|in:monthly,6_months,half_yearly,yearly',
             'password' => 'nullable|string|min:6',
             'products' => 'nullable|array',
             'products.*' => 'exists:products,id',
@@ -243,27 +253,56 @@ class AgencyController extends Controller
 
         $validated['hide_developer_attribution'] = $request->has('hide_developer_attribution') ? 1 : 0;
 
+        $previousStatus = $agency->status;
         $agency->update($validated);
+
+        if ($previousStatus !== $validated['status']) {
+            $expirySvc = new \App\Services\AgencyExpiryService();
+            if ($validated['status'] === 'suspended') {
+                $expirySvc->suspendAgency($agency, 'manual', false);
+            } elseif ($validated['status'] === 'active' && $previousStatus === 'suspended') {
+                $expirySvc->unsuspendAgency($agency, true);
+            }
+        }
 
         if (isset($validated['price_monthly']) || isset($validated['billing_cycle'])) {
             $sub = $agency->subscription;
             $billingCycle = $validated['billing_cycle'] ?? ($sub->billing_cycle ?? 'monthly');
+            if ($billingCycle === 'half_yearly') {
+                $billingCycle = '6_months';
+            }
             $priceAmount = $validated['price_monthly'] ?? ($sub->amount ?? 2999);
 
             if ($sub) {
-                $sub->update([
+                $subUpdate = [
                     'amount' => $priceAmount,
                     'billing_cycle' => $billingCycle,
-                ]);
+                ];
+                if ($sub->billing_cycle !== $billingCycle || empty($sub->ends_at)) {
+                    $baseStart = $sub->starts_at ? $sub->starts_at->copy() : now();
+                    $subUpdate['ends_at'] = match ($billingCycle) {
+                        'yearly' => $baseStart->addYear(),
+                        '6_months' => $baseStart->addMonths(6),
+                        default => $baseStart->addMonth(),
+                    };
+                }
+                $sub->update($subUpdate);
             } else {
                 $firstPlan = Plan::first();
+                $startsAt = now();
+                $endsAt = match ($billingCycle) {
+                    'yearly' => (clone $startsAt)->addYear(),
+                    '6_months' => (clone $startsAt)->addMonths(6),
+                    default => (clone $startsAt)->addMonth(),
+                };
                 Subscription::create([
                     'agency_id' => $agency->id,
                     'plan_id' => $firstPlan?->id ?? 1,
                     'status' => 'active',
                     'billing_cycle' => $billingCycle,
                     'amount' => $priceAmount,
-                    'starts_at' => now(),
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
                 ]);
             }
         }

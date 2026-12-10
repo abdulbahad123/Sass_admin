@@ -25,6 +25,16 @@ class WhiteLabelMiddleware
         // Accurately resolve agency based on incoming host domain first, then user
         $agency = \App\Models\Agency::resolveCurrent($request, $user);
         if ($agency) {
+            if ($agency->type !== 'master' && !session()->has('impersonator_user_id')) {
+                $isSuspended = app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency);
+                if ($isSuspended) {
+                    Auth::logout();
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    return response()->view('whitelabel.suspended', compact('agency'), 403);
+                }
+            }
+
             $request->attributes->set('agency', $agency);
             view()->share('agency', $agency);
         }

@@ -138,6 +138,9 @@
                     <span class="px-2.5 py-1 rounded-lg bg-rose-500/25 border border-rose-400/40 text-rose-200">
                         <i data-lucide="alert-triangle" class="w-3 h-3 inline mr-1 text-rose-300"></i> Storage &ge; 80%: <strong>3x Base Price</strong>
                     </span>
+                    <span class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-rose-400/40 text-rose-200">
+                        <i data-lucide="shield-off" class="w-3 h-3 inline mr-1 text-rose-300"></i> Auto-Suspend: <strong>&gt; 2d after expiry (unless Held)</strong>
+                    </span>
                 </div>
             </div>
         </div>
@@ -160,6 +163,14 @@
                 <a href="{{ route('admin.agencies.expiring', ['filter' => 'expired']) }}" 
                    class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all {{ $filter === 'expired' ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30' : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200' }}">
                     Expired ({{ $metrics['expired_count'] }})
+                </a>
+                <a href="{{ route('admin.agencies.expiring', ['filter' => 'on_hold']) }}" 
+                   class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all {{ $filter === 'on_hold' ? 'bg-indigo-700 text-white shadow-md shadow-indigo-700/30' : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200' }}">
+                    Billing Hold ({{ $metrics['on_hold_count'] ?? 0 }})
+                </a>
+                <a href="{{ route('admin.agencies.expiring', ['filter' => 'suspended']) }}" 
+                   class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all {{ $filter === 'suspended' ? 'bg-rose-800 text-white shadow-md shadow-rose-800/30' : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200' }}">
+                    Suspended ({{ $metrics['suspended_count'] ?? 0 }})
                 </a>
                 <a href="{{ route('admin.agencies.expiring', ['filter' => 'high_storage']) }}" 
                    class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all {{ $filter === 'high_storage' ? 'bg-slate-900 text-white shadow-md' : 'text-slate-600 hover:text-slate-900 bg-white border border-slate-200' }}">
@@ -318,6 +329,24 @@
                                         <div class="text-[10px] text-slate-400">
                                             Started: {{ $exp['starts_at']->format('d M, Y') }}
                                         </div>
+
+                                        <div class="flex flex-wrap gap-1 pt-1">
+                                            @if($agency->status === 'suspended')
+                                                <span class="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white">
+                                                    <i data-lucide="ban" class="w-2.5 h-2.5"></i>
+                                                    {{ $agency->suspended_reason === 'auto_expired' ? 'Auto-Suspended (>2d)' : 'Suspended' }}
+                                                </span>
+                                            @elseif($exp['billing_hold'])
+                                                <span class="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-300" title="{{ $exp['billing_hold_reason'] ?? 'Billing Hold Active' }}">
+                                                    <i data-lucide="pause-circle" class="w-2.5 h-2.5"></i>
+                                                    Billing Hold{{ $exp['billing_hold_until'] ? ' (until ' . $exp['billing_hold_until']->format('d M') . ')' : '' }}
+                                                </span>
+                                            @elseif($exp['is_expired'])
+                                                <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                                                    Grace ends: {{ $exp['grace_ends_at']->format('d M, Y') }}
+                                                </span>
+                                            @endif
+                                        </div>
                                     </div>
                                 </td>
 
@@ -410,34 +439,75 @@
 
                                 <!-- Actions -->
                                 <td class="py-4 px-4 align-top text-right whitespace-nowrap">
-                                    <div class="flex items-center justify-end space-x-1.5">
-                                        <!-- Quick Send Alert -->
-                                        <button type="button" 
-                                                onclick="sendSingleAlert({{ $agency->id }}, '{{ addslashes($agency->name) }}')"
-                                                id="btn-alert-{{ $agency->id }}"
-                                                title="Send standard alert with dynamic price"
-                                                class="px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center space-x-1 transition shadow-sm
-                                                    {{ $exp['is_alert_due'] ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200' }}">
-                                            <i data-lucide="send" class="w-3.5 h-3.5"></i>
-                                            <span>Send Alert</span>
-                                        </button>
+                                    <div class="flex flex-col items-end gap-1.5">
+                                        <div class="flex items-center justify-end space-x-1.5">
+                                            <!-- Quick Send Alert -->
+                                            <button type="button" 
+                                                    onclick="sendSingleAlert({{ $agency->id }}, '{{ addslashes($agency->name) }}')"
+                                                    id="btn-alert-{{ $agency->id }}"
+                                                    title="Send standard alert with dynamic price"
+                                                    class="px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center space-x-1 transition shadow-sm
+                                                        {{ $exp['is_alert_due'] ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200' }}">
+                                                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                                                <span>Send Alert</span>
+                                            </button>
 
-                                        <!-- Custom Price & Custom Message Alert Modal Trigger -->
-                                        <button type="button"
-                                                onclick="openCustomAlertModal({{ $agency->id }}, '{{ addslashes($agency->name) }}', {{ $prc['final_price'] }}, {{ $prc['base_price'] }}, {{ $stg['percent_used'] }}, '{{ addslashes(\App\Models\Setting::get("agency_{$agency->id}_custom_message", "")) }}')"
-                                                title="Edit Price & Custom Alert Format for this Whitelabel"
-                                                class="px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center space-x-1 transition shadow-sm bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200">
-                                            <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
-                                            <span class="hidden sm:inline">Custom</span>
-                                        </button>
+                                            <!-- Custom Price & Custom Message Alert Modal Trigger -->
+                                            <button type="button"
+                                                    onclick="openCustomAlertModal({{ $agency->id }}, '{{ addslashes($agency->name) }}', {{ $prc['final_price'] }}, {{ $prc['base_price'] }}, {{ $stg['percent_used'] }}, '{{ addslashes(\App\Models\Setting::get("agency_{$agency->id}_custom_message", "")) }}')"
+                                                    title="Edit Price & Custom Alert Format for this Whitelabel"
+                                                    class="px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center space-x-1 transition shadow-sm bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200">
+                                                <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
+                                                <span class="hidden sm:inline">Custom</span>
+                                            </button>
 
-                                        <!-- One-Click Admin Access -->
-                                        <a href="{{ route('admin.agencies.admin-login', $agency->id) }}" 
-                                           target="_blank"
-                                           title="Login as Whitelabel Admin"
-                                           class="p-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 border border-slate-200 transition">
-                                            <i data-lucide="key" class="w-3.5 h-3.5"></i>
-                                        </a>
+                                            <!-- One-Click Admin Access -->
+                                            <a href="{{ route('admin.agencies.admin-login', $agency->id) }}" 
+                                               target="_blank"
+                                               title="Login as Whitelabel Admin"
+                                               class="p-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 border border-slate-200 transition">
+                                                <i data-lucide="key" class="w-3.5 h-3.5"></i>
+                                            </a>
+                                        </div>
+
+                                        <div class="flex items-center justify-end space-x-1.5">
+                                            <!-- Billing Hold / Release Hold -->
+                                            @if($exp['billing_hold'])
+                                                <button type="button"
+                                                        onclick="releaseBillingHold({{ $agency->id }}, '{{ addslashes($agency->name) }}')"
+                                                        title="Release Billing Hold"
+                                                        class="px-2 py-1 rounded-lg font-bold text-[11px] flex items-center space-x-1 bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-sm">
+                                                    <i data-lucide="play-circle" class="w-3 h-3"></i>
+                                                    <span>Release Hold</span>
+                                                </button>
+                                            @else
+                                                <button type="button"
+                                                        onclick="openBillingHoldModal({{ $agency->id }}, '{{ addslashes($agency->name) }}')"
+                                                        title="Hold Billing (Prevent >2d Auto-Suspension)"
+                                                        class="px-2 py-1 rounded-lg font-bold text-[11px] flex items-center space-x-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition">
+                                                    <i data-lucide="pause-circle" class="w-3 h-3"></i>
+                                                    <span>Hold</span>
+                                                </button>
+                                            @endif
+
+                                            <!-- Suspend / Unsuspend (Re-suspend) -->
+                                            <button type="button"
+                                                    onclick="toggleSuspendAgency({{ $agency->id }}, '{{ addslashes($agency->name) }}', '{{ $agency->status }}')"
+                                                    title="{{ $agency->status === 'suspended' ? 'Unsuspend / Activate Site' : 'Suspend Agency & Take Site Down' }}"
+                                                    class="px-2 py-1 rounded-lg font-bold text-[11px] flex items-center space-x-1 transition border {{ $agency->status === 'suspended' ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200' }}">
+                                                <i data-lucide="{{ $agency->status === 'suspended' ? 'check-circle' : 'ban' }}" class="w-3 h-3"></i>
+                                                <span>{{ $agency->status === 'suspended' ? 'Unsuspend' : 'Suspend' }}</span>
+                                            </button>
+
+                                            <!-- Renew Subscription -->
+                                            <button type="button"
+                                                    onclick="openRenewModal({{ $agency->id }}, '{{ addslashes($agency->name) }}', '{{ $exp['billing_cycle'] }}', {{ $prc['final_price'] }})"
+                                                    title="Renew Plan & Reset Expiry"
+                                                    class="px-2 py-1 rounded-lg font-bold text-[11px] flex items-center space-x-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition">
+                                                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                                                <span>Renew</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </td>
                             </tr>
@@ -716,6 +786,85 @@
     </div>
 </div>
 
+<!-- Modal: Billing Hold (Prevent Auto-Suspension past 2 days) -->
+<div id="billing-hold-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center space-x-2.5">
+                <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
+                    <i data-lucide="pause-circle" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900" id="hold-modal-title">Enable Billing Hold</h3>
+                    <p class="text-[11px] text-slate-500">Keep site active even if expired &gt; 2 days while awaiting payment.</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeBillingHoldModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold p-1">&times;</button>
+        </div>
+
+        <input type="hidden" id="hold-agency-id" value="">
+
+        <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-800">Hold Until Date (Optional)</label>
+            <input type="date" id="hold-until-date" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+            <p class="text-[10px] text-slate-400">Leave blank to keep Billing Hold active indefinitely until you manually release it.</p>
+        </div>
+
+        <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-800">Reason / Billing Note (Optional)</label>
+            <input type="text" id="hold-reason" placeholder="e.g. Client requested 5 days for payment" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+        </div>
+
+        <div class="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
+            <button type="button" onclick="closeBillingHoldModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100">Cancel</button>
+            <button type="button" onclick="submitBillingHold()" id="btn-submit-hold" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md">
+                Enable Hold
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Renew Subscription -->
+<div id="renew-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center space-x-2.5">
+                <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900" id="renew-modal-title">Renew Subscription</h3>
+                    <p class="text-[11px] text-slate-500">Reset start &amp; expiry dates and reactivate agency immediately.</p>
+                </div>
+            </div>
+            <button type="button" onclick="closeRenewModal()" class="text-slate-400 hover:text-slate-600 text-lg font-bold p-1">&times;</button>
+        </div>
+
+        <input type="hidden" id="renew-agency-id" value="">
+
+        <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-800">Billing Cycle</label>
+            <select id="renew-billing-cycle" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none">
+                <option value="monthly">Monthly (1 Month)</option>
+                <option value="6_months">Half-Yearly (6 Months)</option>
+                <option value="yearly">Yearly (12 Months)</option>
+            </select>
+        </div>
+
+        <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-800">Renewal Amount (₹)</label>
+            <input type="number" id="renew-amount" min="0" step="1" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none">
+        </div>
+
+        <div class="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
+            <button type="button" onclick="closeRenewModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100">Cancel</button>
+            <button type="button" onclick="submitRenewSubscription()" id="btn-submit-renew" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md">
+                Renew &amp; Activate
+            </button>
+        </div>
+    </div>
+</div>
+
 <!-- JavaScript for Interactive Dispatch & Feedback -->
 <script type="text/javascript">
 const csrfToken = '{{ csrf_token() }}';
@@ -950,6 +1099,140 @@ function triggerBatchDailyAlerts() {
             if (window.lucide) window.lucide.createIcons();
         }
         alert('Batch process encountered a network error: ' + err.message);
+    });
+}
+
+// 7. Suspend / Unsuspend Agency
+function toggleSuspendAgency(agencyId, agencyName, currentStatus) {
+    const actionWord = currentStatus === 'suspended' ? 'Unsuspend / Activate' : 'Suspend (take site & dashboard down)';
+    if (!confirm(actionWord + ' ' + agencyName + '?')) {
+        return;
+    }
+    const url = '{{ route("admin.agencies.toggle-suspend", ["agency" => "___AGENCY_ID___"]) }}'.replace('___AGENCY_ID___', agencyId);
+    fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+        body: JSON.stringify({ _token: csrfToken })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            alert('✅ ' + data.message);
+            window.location.reload();
+        } else {
+            alert('⚠️ ' + (data.message || 'Action failed.'));
+        }
+    })
+    .catch(err => alert('Network error: ' + err.message));
+}
+
+// 8. Billing Hold Modal & Actions
+function openBillingHoldModal(agencyId, agencyName) {
+    document.getElementById('hold-agency-id').value = agencyId;
+    document.getElementById('hold-modal-title').textContent = 'Billing Hold - ' + agencyName;
+    document.getElementById('hold-until-date').value = '';
+    document.getElementById('hold-reason').value = '';
+    document.getElementById('billing-hold-modal').classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+}
+
+function closeBillingHoldModal() {
+    document.getElementById('billing-hold-modal').classList.add('hidden');
+}
+
+function submitBillingHold() {
+    const agencyId = document.getElementById('hold-agency-id').value;
+    const holdUntil = document.getElementById('hold-until-date').value;
+    const reason = document.getElementById('hold-reason').value;
+    const btn = document.getElementById('btn-submit-hold');
+    btn.disabled = true;
+
+    const url = '{{ route("admin.agencies.billing-hold", ["agency" => "___AGENCY_ID___"]) }}'.replace('___AGENCY_ID___', agencyId);
+    fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+        body: JSON.stringify({ _token: csrfToken, hold_until: holdUntil || null, reason: reason || null })
+    })
+    .then(r => r.json())
+    .then(data => {
+        btn.disabled = false;
+        if (data.success) {
+            alert('✅ ' + data.message);
+            closeBillingHoldModal();
+            window.location.reload();
+        } else {
+            alert('⚠️ ' + (data.message || 'Failed to enable Billing Hold.'));
+        }
+    })
+    .catch(err => {
+        btn.disabled = false;
+        alert('Network error: ' + err.message);
+    });
+}
+
+function releaseBillingHold(agencyId, agencyName) {
+    if (!confirm('Release Billing Hold for ' + agencyName + '?\n\nIf this agency is already >2 days past expiry, it will be auto-suspended immediately.')) {
+        return;
+    }
+    const url = '{{ route("admin.agencies.release-hold", ["agency" => "___AGENCY_ID___"]) }}'.replace('___AGENCY_ID___', agencyId);
+    fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+        body: JSON.stringify({ _token: csrfToken })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            alert('✅ ' + data.message);
+            window.location.reload();
+        } else {
+            alert('⚠️ ' + (data.message || 'Failed to release hold.'));
+        }
+    })
+    .catch(err => alert('Network error: ' + err.message));
+}
+
+// 9. Renew Subscription Modal & Action
+function openRenewModal(agencyId, agencyName, cycle, amount) {
+    document.getElementById('renew-agency-id').value = agencyId;
+    document.getElementById('renew-modal-title').textContent = 'Renew - ' + agencyName;
+    document.getElementById('renew-billing-cycle').value = cycle || 'monthly';
+    document.getElementById('renew-amount').value = amount || 2999;
+    document.getElementById('renew-modal').classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+}
+
+function closeRenewModal() {
+    document.getElementById('renew-modal').classList.add('hidden');
+}
+
+function submitRenewSubscription() {
+    const agencyId = document.getElementById('renew-agency-id').value;
+    const cycle = document.getElementById('renew-billing-cycle').value;
+    const amount = document.getElementById('renew-amount').value;
+    const btn = document.getElementById('btn-submit-renew');
+    btn.disabled = true;
+
+    const url = '{{ route("admin.agencies.renew-subscription", ["agency" => "___AGENCY_ID___"]) }}'.replace('___AGENCY_ID___', agencyId);
+    fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+        body: JSON.stringify({ _token: csrfToken, billing_cycle: cycle, amount: amount })
+    })
+    .then(r => r.json())
+    .then(data => {
+        btn.disabled = false;
+        if (data.success) {
+            alert('✅ ' + data.message);
+            closeRenewModal();
+            window.location.reload();
+        } else {
+            alert('⚠️ ' + (data.message || 'Renewal failed.'));
+        }
+    })
+    .catch(err => {
+        btn.disabled = false;
+        alert('Network error: ' + err.message);
     });
 }
 </script>

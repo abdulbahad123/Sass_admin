@@ -49,6 +49,9 @@ Route::get('/', function (\Illuminate\Http\Request $request) {
     $agency = \App\Models\Agency::resolveCurrent($request);
 
     if ($agency) {
+        if ($agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+            return response()->view('whitelabel.suspended', compact('agency'), 503);
+        }
         return view('whitelabel.website.public_landing', compact('agency'));
     }
 
@@ -64,7 +67,11 @@ $getLandingData = function() {
 };
 
 Route::get('/about', function (\Illuminate\Http\Request $request) use ($getAgencyForRoute, $getLandingData) {
-    return view('whitelabel.website.public_legal', ['type' => 'about', 'agency' => $getAgencyForRoute($request), 'data' => $getLandingData()]);
+    $agency = $getAgencyForRoute($request);
+    if ($agency && $agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+        return response()->view('whitelabel.suspended', compact('agency'), 503);
+    }
+    return view('whitelabel.website.public_legal', ['type' => 'about', 'agency' => $agency, 'data' => $getLandingData()]);
 })->name('agency.about');
 
 Route::get('/contact', function (\Illuminate\Http\Request $request) {
@@ -76,6 +83,9 @@ Route::post('/book-free-live-demo', [\App\Http\Controllers\SuperAdmin\DemoReques
 Route::get('/privacy-policy', function (\Illuminate\Http\Request $request) use ($getAgencyForRoute, $getLandingData) {
     $agency = $getAgencyForRoute($request);
     if ($agency) {
+        if ($agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+            return response()->view('whitelabel.suspended', compact('agency'), 503);
+        }
         return view('whitelabel.website.public_legal', ['type' => 'privacy', 'pageTitle' => 'Privacy Policy', 'agency' => $agency, 'data' => $getLandingData()]);
     }
     return view('landing.legal', ['type' => 'privacy', 'title' => 'Privacy Policy', 'data' => $getLandingData()]);
@@ -84,6 +94,9 @@ Route::get('/privacy-policy', function (\Illuminate\Http\Request $request) use (
 Route::get('/terms-conditions', function (\Illuminate\Http\Request $request) use ($getAgencyForRoute, $getLandingData) {
     $agency = $getAgencyForRoute($request);
     if ($agency) {
+        if ($agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+            return response()->view('whitelabel.suspended', compact('agency'), 503);
+        }
         return view('whitelabel.website.public_legal', ['type' => 'terms', 'pageTitle' => 'Terms and Conditions', 'agency' => $agency, 'data' => $getLandingData()]);
     }
     return view('landing.legal', ['type' => 'terms', 'title' => 'Terms and Conditions', 'data' => $getLandingData()]);
@@ -92,6 +105,9 @@ Route::get('/terms-conditions', function (\Illuminate\Http\Request $request) use
 Route::get('/shipping-policy', function (\Illuminate\Http\Request $request) use ($getAgencyForRoute, $getLandingData) {
     $agency = $getAgencyForRoute($request);
     if ($agency) {
+        if ($agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+            return response()->view('whitelabel.suspended', compact('agency'), 503);
+        }
         return view('whitelabel.website.public_legal', ['type' => 'shipping', 'pageTitle' => 'Shipping & Delivery Policy', 'agency' => $agency, 'data' => $getLandingData()]);
     }
     return view('landing.legal', ['type' => 'shipping', 'title' => 'Shipping & Delivery Policy', 'data' => $getLandingData()]);
@@ -100,6 +116,9 @@ Route::get('/shipping-policy', function (\Illuminate\Http\Request $request) use 
 Route::get('/refund-policy', function (\Illuminate\Http\Request $request) use ($getAgencyForRoute, $getLandingData) {
     $agency = $getAgencyForRoute($request);
     if ($agency) {
+        if ($agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+            return response()->view('whitelabel.suspended', compact('agency'), 503);
+        }
         return view('whitelabel.website.public_legal', ['type' => 'refund', 'pageTitle' => 'Refund Policy', 'agency' => $agency, 'data' => $getLandingData()]);
     }
     return view('landing.legal', ['type' => 'refund', 'title' => 'Refund & Cancellation Policy', 'data' => $getLandingData()]);
@@ -299,6 +318,10 @@ Route::prefix($adminLoginSlug)->name('admin.')->middleware([SuperAdminMiddleware
     Route::post('/agencies/{agency}/update-storage-limit', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'updateStorageLimit'])->name('agencies.update-storage-limit');
     Route::post('/agencies/expiry/save-settings', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'saveSettings'])->name('agencies.expiry.save-settings');
     Route::post('/agencies/{agency}/custom-pricing', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'saveCustomPricing'])->name('agencies.expiry.save-custom-pricing');
+    Route::post('/agencies/{agency}/toggle-suspend', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'toggleSuspend'])->name('agencies.toggle-suspend');
+    Route::post('/agencies/{agency}/billing-hold', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'setBillingHold'])->name('agencies.billing-hold');
+    Route::post('/agencies/{agency}/release-hold', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'releaseBillingHold'])->name('agencies.release-hold');
+    Route::post('/agencies/{agency}/renew-subscription', [\App\Http\Controllers\SuperAdmin\AgencyExpiryController::class, 'renewSubscription'])->name('agencies.renew-subscription');
 
     // Direct One-Click Admin Access (Credential-Free Login)
     Route::get('/agencies/{agency}/admin-login', [AgencyController::class, 'loginAsAgency'])->name('agencies.admin-login');

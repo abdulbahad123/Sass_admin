@@ -115,16 +115,47 @@ class Agency extends Model
         'smtp_settings',
         'recaptcha_settings',
         'hide_developer_attribution',
+        'billing_hold',
+        'billing_hold_until',
+        'billing_hold_reason',
+        'suspended_reason',
+        'auto_suspended_at',
+    ];
+
+    protected $casts = [
+        'billing_hold' => 'boolean',
+        'billing_hold_until' => 'datetime',
+        'auto_suspended_at' => 'datetime',
     ];
 
     protected static function booted()
     {
         static::retrieved(function ($model) {
             self::ensureAttributionColumn();
+            self::ensureBillingHoldColumns();
         });
         static::saving(function ($model) {
             self::ensureAttributionColumn();
+            self::ensureBillingHoldColumns();
         });
+    }
+
+    public static function ensureBillingHoldColumns()
+    {
+        static $checked = false;
+        if ($checked) return;
+        $checked = true;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('agencies') && !\Illuminate\Support\Facades\Schema::hasColumn('agencies', 'billing_hold')) {
+                \Illuminate\Support\Facades\Schema::table('agencies', function ($table) {
+                    $table->boolean('billing_hold')->default(false)->after('status');
+                    $table->timestamp('billing_hold_until')->nullable()->after('billing_hold');
+                    $table->string('billing_hold_reason')->nullable()->after('billing_hold_until');
+                    $table->string('suspended_reason')->nullable()->after('billing_hold_reason');
+                    $table->timestamp('auto_suspended_at')->nullable()->after('suspended_reason');
+                });
+            }
+        } catch (\Throwable $e) {}
     }
 
     public static function ensureAttributionColumn()

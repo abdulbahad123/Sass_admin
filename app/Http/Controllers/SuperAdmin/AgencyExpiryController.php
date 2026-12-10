@@ -52,6 +52,8 @@ class AgencyExpiryController extends Controller
         $totalWhitelabels = 0;
         $expiringSoonCount = 0;
         $expiredCount = 0;
+        $suspendedCount = 0;
+        $onHoldCount = 0;
         $alertsDueCount = 0;
         $totalStorageBytes = 0;
 
@@ -61,13 +63,19 @@ class AgencyExpiryController extends Controller
             $pricing = $this->expiryService->calculateAgencyRenewalPrice($agency, $storage);
 
             $totalWhitelabels++;
+            if ($agency->status === 'suspended') {
+                $suspendedCount++;
+            }
+            if ($expiry['billing_hold']) {
+                $onHoldCount++;
+            }
             if ($expiry['is_expired']) {
                 $expiredCount++;
             } elseif ($expiry['is_expiring_soon']) {
                 $expiringSoonCount++;
             }
 
-            if ($expiry['is_alert_due']) {
+            if ($expiry['is_alert_due'] && $agency->status !== 'suspended') {
                 $alertsDueCount++;
             }
 
@@ -87,8 +95,12 @@ class AgencyExpiryController extends Controller
             $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->expiry['is_expiring_soon']);
         } elseif ($filter === 'expired') {
             $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->expiry['is_expired']);
+        } elseif ($filter === 'suspended') {
+            $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->agency->status === 'suspended');
+        } elseif ($filter === 'on_hold') {
+            $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->expiry['billing_hold']);
         } elseif ($filter === 'alert_due') {
-            $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->expiry['is_alert_due']);
+            $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->expiry['is_alert_due'] && $item->agency->status !== 'suspended');
         } elseif ($filter === 'high_storage') {
             $enrichedAgencies = array_filter($enrichedAgencies, fn($item) => $item->storage['percent_used'] >= 75);
         }
@@ -109,6 +121,8 @@ class AgencyExpiryController extends Controller
             'total_whitelabels'       => $totalWhitelabels,
             'expiring_soon_count'     => $expiringSoonCount,
             'expired_count'           => $expiredCount,
+            'suspended_count'         => $suspendedCount,
+            'on_hold_count'           => $onHoldCount,
             'alerts_due_count'        => $alertsDueCount,
             'total_storage_formatted' => $totalStorageFormatted,
         ];
@@ -254,14 +268,16 @@ class AgencyExpiryController extends Controller
 
         try {
             $batchResult = $this->expiryService->triggerBatchAlerts();
+            $autoSuspended = $batchResult['auto_suspended_count'] ?? 0;
 
             return response()->json([
-                'success'        => true,
-                'alerts_sent'    => $batchResult['alerts_sent'],
-                'skipped'        => $batchResult['skipped'],
-                'total_agencies' => $batchResult['total_agencies'],
-                'message'        => "Daily recurring check complete: {$batchResult['alerts_sent']} alert(s) dispatched, {$batchResult['skipped']} skipped (not due or already sent today).",
-                'details'        => $batchResult['details'],
+                'success'              => true,
+                'alerts_sent'          => $batchResult['alerts_sent'],
+                'skipped'              => $batchResult['skipped'],
+                'auto_suspended_count' => $autoSuspended,
+                'total_agencies'       => $batchResult['total_agencies'],
+                'message'              => "Daily check complete: {$batchResult['alerts_sent']} alert(s) dispatched, {$autoSuspended} auto-suspended (>2d expired), {$batchResult['skipped']} skipped.",
+                'details'              => $batchResult['details'],
             ]);
         } catch (\Throwable $e) {
             return response()->json([
@@ -293,6 +309,108 @@ class AgencyExpiryController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Storage quota updated to {$validated['storage_limit_mb']} MB for {$agency->name}.",
+        ]);
+    }
+
+    /**
+     * Suspend or Unsuspend (Activate / Re-suspend) an agency.
+     */
+    public function toggleSuspend(Request $request, Agency $agency): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user->canAccessMenu(['manage-agencies', 'edit-agencies']) && !$user->isSuperAdmin()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+
+        if ($agency->status === 'suspended') {
+            $res = $this->expiryService->unsuspendAgency($agency, true);
+            $msg = "Agency '{$agency->name}' reactivated successfully." . ($res['hold_auto_enabled'] ? ' Billing Hold was automatically enabled since its plan is >2 days past expiry.' : '');
+            $newStatus = 'active';
+        } else {
+            $this->expiryService->suspendAgency($agency, 'manual', false);
+            $msg = "Agency '{$agency->name}' has been suspended. Its white-label site and dashboard are now offline.";
+            $newStatus = 'suspended';
+        }
+
+        return response()->json([
+            'success' => true,
+            'status'  => $newStatus,
+            'message' => $msg,
+        ]);
+    }
+
+    /**
+     * Place an agency on Billing Hold (prevents >2-day post-expiry auto-suspension).
+     */
+    public function setBillingHold(Request $request, Agency $agency): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user->canAccessMenu(['manage-agencies', 'edit-agencies']) && !$user->isSuperAdmin()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+
+        $validated = $request->validate([
+            'hold_until' => 'nullable|date',
+            'reason'     => 'nullable|string|max:255',
+        ]);
+
+        $this->expiryService->setBillingHold(
+            $agency,
+            $validated['hold_until'] ?? null,
+            $validated['reason'] ?? null
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Billing Hold enabled for '{$agency->name}'. It will not auto-suspend even if expired past 2 days.",
+        ]);
+    }
+
+    /**
+     * Release an agency's Billing Hold.
+     */
+    public function releaseBillingHold(Request $request, Agency $agency): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user->canAccessMenu(['manage-agencies', 'edit-agencies']) && !$user->isSuperAdmin()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+
+        $res = $this->expiryService->releaseBillingHold($agency, true);
+        $msg = "Billing Hold released for '{$agency->name}'." . ($res['auto_suspended'] ? ' Because it is >2 days past expiry, it has been auto-suspended.' : '');
+
+        return response()->json([
+            'success'        => true,
+            'auto_suspended' => $res['auto_suspended'],
+            'message'        => $msg,
+        ]);
+    }
+
+    /**
+     * Renew an agency's subscription (monthly, 6_months, yearly) and reactivate it.
+     */
+    public function renewSubscription(Request $request, Agency $agency): JsonResponse
+    {
+        $user = Auth::user();
+        if (!$user->canAccessMenu(['manage-agencies', 'edit-agencies']) && !$user->isSuperAdmin()) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        }
+
+        $validated = $request->validate([
+            'billing_cycle' => 'required|in:monthly,6_months,half_yearly,yearly',
+            'amount'        => 'nullable|numeric|min:0',
+        ]);
+
+        $res = $this->expiryService->renewAgencySubscription(
+            $agency,
+            $validated['billing_cycle'],
+            isset($validated['amount']) ? (float) $validated['amount'] : null
+        );
+
+        return response()->json([
+            'success' => true,
+            'ends_at' => $res['ends_at']->format('d M, Y'),
+            'message' => "Renewed '{$agency->name}' ({$res['billing_cycle']}) until {$res['ends_at']->format('d M, Y')}. Agency is active!",
         ]);
     }
 }

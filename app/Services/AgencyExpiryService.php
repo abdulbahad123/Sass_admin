@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Controllers\SuperAdmin\WhatsAppGatewayController;
 use App\Models\Agency;
+use App\Models\AuditLog;
 use App\Models\Setting;
 use App\Models\Subscription;
 use App\Models\User;
@@ -70,6 +71,17 @@ class AgencyExpiryService
 
         $isExpired = $daysLeft < 0;
         $isExpiringSoon = $daysLeft <= $thresholdDays && $daysLeft >= 0;
+        $graceEndsAt = $endsAt->copy()->addDays(2);
+        $isOverGrace = $now->gt($graceEndsAt);
+
+        // Billing Hold check (prevents auto-suspension even if expired > 2 days)
+        $isHoldActive = $this->isBillingHoldActive($agency);
+        $billingHoldUntil = !empty($agency->billing_hold_until) ? Carbon::parse($agency->billing_hold_until) : null;
+        $billingHoldReason = $agency->billing_hold_reason ?? null;
+        $shouldAutoSuspend = ($agency->type !== 'master')
+            && $isOverGrace
+            && !$isHoldActive
+            && ($agency->status !== 'suspended');
 
         // 4. Last alert tracking
         $lastAlertAt = null;
@@ -98,21 +110,27 @@ class AgencyExpiryService
         }
 
         return [
-            'subscription'      => $subscription,
-            'plan_name'         => $planName,
-            'billing_cycle'     => $normalizedCycle,
-            'cycle_label'       => $cycleLabel,
-            'threshold_days'    => $thresholdDays,
-            'starts_at'         => $startsAt,
-            'ends_at'           => $endsAt,
-            'days_left'         => $daysLeft,
-            'is_expired'        => $isExpired,
-            'is_expiring_soon'  => $isExpiringSoon,
-            'is_alert_due'      => $isAlertDue,
-            'sent_today'        => $sentToday,
-            'last_alert_at'     => $lastAlertAt,
-            'status_label'      => $statusLabel,
-            'badge_color'       => $badgeColor,
+            'subscription'        => $subscription,
+            'plan_name'           => $planName,
+            'billing_cycle'       => $normalizedCycle,
+            'cycle_label'         => $cycleLabel,
+            'threshold_days'      => $thresholdDays,
+            'starts_at'           => $startsAt,
+            'ends_at'             => $endsAt,
+            'grace_ends_at'       => $graceEndsAt,
+            'days_left'           => $daysLeft,
+            'is_expired'          => $isExpired,
+            'is_expiring_soon'    => $isExpiringSoon,
+            'is_over_grace'       => $isOverGrace,
+            'billing_hold'        => $isHoldActive,
+            'billing_hold_until'  => $billingHoldUntil,
+            'billing_hold_reason' => $billingHoldReason,
+            'should_auto_suspend' => $shouldAutoSuspend,
+            'is_alert_due'        => $isAlertDue,
+            'sent_today'          => $sentToday,
+            'last_alert_at'       => $lastAlertAt,
+            'status_label'        => $statusLabel,
+            'badge_color'         => $badgeColor,
         ];
     }
 
@@ -644,7 +662,300 @@ class AgencyExpiryService
     }
 
     /**
-     * Trigger batch daily alerts for all eligible whitelabel agencies.
+     * Determine whether an agency currently has an active Billing Hold.
+     */
+    public function isBillingHoldActive(Agency $agency): bool
+    {
+        if (empty($agency->billing_hold)) {
+            return false;
+        }
+        if (!empty($agency->billing_hold_until)) {
+            return Carbon::parse($agency->billing_hold_until)->isFuture();
+        }
+        return true;
+    }
+
+    /**
+     * Auto-suspend an agency when expired more than 2 days without an active Billing Hold.
+     */
+    public function enforceAutoSuspension(Agency $agency, ?array $expiry = null): bool
+    {
+        if ($agency->type === 'master') {
+            return false;
+        }
+
+        $expiry = $expiry ?? $this->calculateAgencyExpiry($agency);
+
+        if (!$expiry['should_auto_suspend']) {
+            return false;
+        }
+
+        $this->suspendAgency($agency, 'auto_expired', true);
+        return true;
+    }
+
+    /**
+     * Real-time check before rendering white-label storefront or dashboard.
+     * Returns true if the agency is suspended.
+     */
+    public function checkAndEnforceAgencyStatus(Agency $agency): bool
+    {
+        if ($agency->type === 'master') {
+            return false;
+        }
+
+        if ($agency->status === 'suspended') {
+            return true;
+        }
+
+        return $this->enforceAutoSuspension($agency);
+    }
+
+    /**
+     * Suspend an agency (manual or auto_expired) and block its white-label users.
+     */
+    public function suspendAgency(Agency $agency, string $reason = 'manual', bool $isAuto = false): void
+    {
+        $updateData = ['status' => 'suspended'];
+        if (Schema::hasColumn('agencies', 'suspended_reason')) {
+            $updateData['suspended_reason'] = $reason;
+        }
+        if ($isAuto && Schema::hasColumn('agencies', 'auto_suspended_at')) {
+            $updateData['auto_suspended_at'] = now();
+        }
+
+        $agency->update($updateData);
+        User::where('agency_id', $agency->id)->update(['status' => 'suspended']);
+
+        if ($isAuto && $agency->subscription && $agency->subscription->status === 'active') {
+            $agency->subscription->update(['status' => 'past_due']);
+        }
+
+        try {
+            AuditLog::create([
+                'user_id'    => auth()->id() ?? 1,
+                'user_name'  => auth()->user()->name ?? 'System Scheduler',
+                'action'     => $isAuto
+                    ? "Auto-Suspended Agency: {$agency->name} (Expired > 2 days)"
+                    : "Suspended Agency: {$agency->name}",
+                'ip_address' => request()?->ip() ?? '127.0.0.1',
+                'details'    => ['agency_id' => $agency->id, 'reason' => $reason],
+            ]);
+        } catch (\Throwable $e) {}
+    }
+
+    /**
+     * Unsuspend / reactivate an agency. If it is already past the 2-day grace period
+     * without an active Billing Hold, automatically enables Billing Hold so it won't
+     * be re-suspended on the next request before payment is updated.
+     */
+    public function unsuspendAgency(Agency $agency, bool $autoHoldIfOverGrace = true): array
+    {
+        $expiry = $this->calculateAgencyExpiry($agency);
+        $updateData = ['status' => 'active'];
+
+        if (Schema::hasColumn('agencies', 'suspended_reason')) {
+            $updateData['suspended_reason'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'auto_suspended_at')) {
+            $updateData['auto_suspended_at'] = null;
+        }
+
+        $holdAutoEnabled = false;
+        if ($autoHoldIfOverGrace && $expiry['is_over_grace'] && !$expiry['billing_hold']) {
+            if (Schema::hasColumn('agencies', 'billing_hold')) {
+                $updateData['billing_hold'] = true;
+            }
+            if (Schema::hasColumn('agencies', 'billing_hold_reason')) {
+                $updateData['billing_hold_reason'] = 'Reactivated past grace period (Billing Hold)';
+            }
+            $holdAutoEnabled = true;
+        }
+
+        $agency->update($updateData);
+        User::where('agency_id', $agency->id)->update(['status' => 'active']);
+
+        if ($agency->subscription && $agency->subscription->status === 'past_due') {
+            $agency->subscription->update(['status' => 'active']);
+        }
+
+        try {
+            AuditLog::create([
+                'user_id'    => auth()->id() ?? 1,
+                'user_name'  => auth()->user()->name ?? 'Super Admin',
+                'action'     => "Reactivated Agency: {$agency->name}" . ($holdAutoEnabled ? ' (Billing Hold enabled)' : ''),
+                'ip_address' => request()?->ip() ?? '127.0.0.1',
+                'details'    => ['agency_id' => $agency->id, 'hold_auto_enabled' => $holdAutoEnabled],
+            ]);
+        } catch (\Throwable $e) {}
+
+        return ['hold_auto_enabled' => $holdAutoEnabled];
+    }
+
+    /**
+     * Put an agency on Billing Hold so it is protected from auto-suspension past 2 days.
+     * Also reactivates the agency if it was suspended.
+     */
+    public function setBillingHold(Agency $agency, ?string $holdUntil = null, ?string $reason = null): void
+    {
+        $updateData = ['status' => 'active'];
+        if (Schema::hasColumn('agencies', 'billing_hold')) {
+            $updateData['billing_hold'] = true;
+        }
+        if (Schema::hasColumn('agencies', 'billing_hold_until')) {
+            $updateData['billing_hold_until'] = !empty($holdUntil) ? Carbon::parse($holdUntil)->endOfDay() : null;
+        }
+        if (Schema::hasColumn('agencies', 'billing_hold_reason')) {
+            $updateData['billing_hold_reason'] = !empty($reason) ? trim($reason) : 'Billing extension hold granted by Super Admin';
+        }
+        if (Schema::hasColumn('agencies', 'suspended_reason')) {
+            $updateData['suspended_reason'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'auto_suspended_at')) {
+            $updateData['auto_suspended_at'] = null;
+        }
+
+        $agency->update($updateData);
+        User::where('agency_id', $agency->id)->update(['status' => 'active']);
+
+        if ($agency->subscription && $agency->subscription->status === 'past_due') {
+            $agency->subscription->update(['status' => 'active']);
+        }
+
+        try {
+            AuditLog::create([
+                'user_id'    => auth()->id() ?? 1,
+                'user_name'  => auth()->user()->name ?? 'Super Admin',
+                'action'     => "Enabled Billing Hold for Agency: {$agency->name}",
+                'ip_address' => request()?->ip() ?? '127.0.0.1',
+                'details'    => ['agency_id' => $agency->id, 'hold_until' => $holdUntil, 'reason' => $reason],
+            ]);
+        } catch (\Throwable $e) {}
+    }
+
+    /**
+     * Release Billing Hold and optionally enforce suspension immediately if past 2-day grace.
+     */
+    public function releaseBillingHold(Agency $agency, bool $enforceNow = true): array
+    {
+        $updateData = [];
+        if (Schema::hasColumn('agencies', 'billing_hold')) {
+            $updateData['billing_hold'] = false;
+        }
+        if (Schema::hasColumn('agencies', 'billing_hold_until')) {
+            $updateData['billing_hold_until'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'billing_hold_reason')) {
+            $updateData['billing_hold_reason'] = null;
+        }
+
+        if (!empty($updateData)) {
+            $agency->update($updateData);
+        }
+
+        $autoSuspended = false;
+        if ($enforceNow) {
+            $autoSuspended = $this->enforceAutoSuspension($agency->fresh());
+        }
+
+        try {
+            AuditLog::create([
+                'user_id'    => auth()->id() ?? 1,
+                'user_name'  => auth()->user()->name ?? 'Super Admin',
+                'action'     => "Released Billing Hold for Agency: {$agency->name}" . ($autoSuspended ? ' (Auto-Suspended >2d expired)' : ''),
+                'ip_address' => request()?->ip() ?? '127.0.0.1',
+                'details'    => ['agency_id' => $agency->id, 'auto_suspended' => $autoSuspended],
+            ]);
+        } catch (\Throwable $e) {}
+
+        return ['auto_suspended' => $autoSuspended];
+    }
+
+    /**
+     * Renew an agency's subscription from today (monthly, 6_months, yearly) and reactivate it.
+     */
+    public function renewAgencySubscription(Agency $agency, ?string $billingCycle = null, ?float $amount = null): array
+    {
+        $sub = $agency->subscription ?? $agency->subscriptions()->latest('id')->first();
+        $cycle = strtolower(trim((string) ($billingCycle ?: ($sub->billing_cycle ?? 'monthly'))));
+        if ($cycle === 'half_yearly') {
+            $cycle = '6_months';
+        }
+
+        $startsAt = now();
+        if (str_contains($cycle, 'year')) {
+            $cycle = 'yearly';
+            $endsAt = (clone $startsAt)->addYear();
+        } elseif (str_contains($cycle, '6_month') || str_contains($cycle, 'half')) {
+            $cycle = '6_months';
+            $endsAt = (clone $startsAt)->addMonths(6);
+        } else {
+            $cycle = 'monthly';
+            $endsAt = (clone $startsAt)->addMonth();
+        }
+
+        $subData = [
+            'status'        => 'active',
+            'billing_cycle' => $cycle,
+            'starts_at'     => $startsAt,
+            'ends_at'       => $endsAt,
+        ];
+        if ($amount !== null && $amount >= 0) {
+            $subData['amount'] = $amount;
+        }
+        if (Schema::hasColumn('subscriptions', 'last_expiry_alert_at')) {
+            $subData['last_expiry_alert_at'] = null;
+        }
+
+        if ($sub) {
+            $sub->update($subData);
+        } else {
+            $firstPlan = \App\Models\Plan::first();
+            $subData['agency_id'] = $agency->id;
+            $subData['plan_id'] = $firstPlan?->id ?? 1;
+            $subData['amount'] = $amount ?? 2999;
+            $sub = Subscription::create($subData);
+        }
+
+        $agencyUpdate = ['status' => 'active'];
+        if (Schema::hasColumn('agencies', 'billing_hold')) {
+            $agencyUpdate['billing_hold'] = false;
+        }
+        if (Schema::hasColumn('agencies', 'billing_hold_until')) {
+            $agencyUpdate['billing_hold_until'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'billing_hold_reason')) {
+            $agencyUpdate['billing_hold_reason'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'suspended_reason')) {
+            $agencyUpdate['suspended_reason'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'auto_suspended_at')) {
+            $agencyUpdate['auto_suspended_at'] = null;
+        }
+        if (Schema::hasColumn('agencies', 'last_expiry_alert_at')) {
+            $agencyUpdate['last_expiry_alert_at'] = null;
+        }
+
+        $agency->update($agencyUpdate);
+        User::where('agency_id', $agency->id)->update(['status' => 'active']);
+
+        try {
+            AuditLog::create([
+                'user_id'    => auth()->id() ?? 1,
+                'user_name'  => auth()->user()->name ?? 'Super Admin',
+                'action'     => "Renewed Agency Subscription: {$agency->name} ({$cycle}, ends {$endsAt->format('d M Y')})",
+                'ip_address' => request()?->ip() ?? '127.0.0.1',
+                'details'    => ['agency_id' => $agency->id, 'billing_cycle' => $cycle, 'ends_at' => $endsAt->toDateTimeString()],
+            ]);
+        } catch (\Throwable $e) {}
+
+        return ['billing_cycle' => $cycle, 'ends_at' => $endsAt];
+    }
+
+    /**
+     * Trigger batch daily alerts and enforce auto-suspension (>2d expired, not on hold)
+     * for all eligible whitelabel agencies.
      */
     public function triggerBatchAlerts(): array
     {
@@ -656,41 +967,52 @@ class AgencyExpiryService
         $processed = 0;
         $sentCount = 0;
         $skippedCount = 0;
+        $autoSuspendedCount = 0;
         $details = [];
 
         foreach ($agencies as $agency) {
             $expiry = $this->calculateAgencyExpiry($agency);
             $processed++;
 
+            $alertStatus = 'skipped';
+            $alertResult = null;
+
             if ($expiry['is_alert_due']) {
-                $result = $this->sendExpiryAlert($agency);
-                if ($result['success']) {
+                $alertResult = $this->sendExpiryAlert($agency);
+                if ($alertResult['success']) {
                     $sentCount++;
                 }
-                $details[] = [
-                    'agency_id'   => $agency->id,
-                    'agency_name' => $agency->name,
-                    'days_left'   => $expiry['days_left'],
-                    'status'      => 'sent',
-                    'result'      => $result,
-                ];
+                $alertStatus = 'sent';
             } else {
                 $skippedCount++;
-                $details[] = [
-                    'agency_id'   => $agency->id,
-                    'agency_name' => $agency->name,
-                    'days_left'   => $expiry['days_left'],
-                    'status'      => 'skipped',
-                    'reason'      => $expiry['sent_today'] ? 'Already sent today' : 'Not due yet',
-                ];
             }
+
+            // Auto-suspend if expired > 2 days and not on Billing Hold
+            $wasSuspended = $this->enforceAutoSuspension($agency, $expiry);
+            if ($wasSuspended) {
+                $autoSuspendedCount++;
+            }
+
+            $details[] = [
+                'agency_id'      => $agency->id,
+                'agency_name'    => $agency->name,
+                'days_left'      => $expiry['days_left'],
+                'status'         => $alertStatus,
+                'auto_suspended' => $wasSuspended,
+                'billing_hold'   => $expiry['billing_hold'],
+                'result'         => $alertResult,
+                'reason'         => $alertStatus === 'skipped'
+                    ? ($expiry['sent_today'] ? 'Already sent today' : 'Not due yet')
+                    : null,
+            ];
         }
 
         return [
-            'total_agencies' => $processed,
-            'alerts_sent'    => $sentCount,
-            'skipped'        => $skippedCount,
-            'details'        => $details,
+            'total_agencies'       => $processed,
+            'alerts_sent'          => $sentCount,
+            'skipped'              => $skippedCount,
+            'auto_suspended_count' => $autoSuspendedCount,
+            'details'              => $details,
         ];
     }
 

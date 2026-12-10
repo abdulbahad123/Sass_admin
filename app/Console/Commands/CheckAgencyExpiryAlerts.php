@@ -52,6 +52,7 @@ class CheckAgencyExpiryAlerts extends Command
 
         $sentCount = 0;
         $skippedCount = 0;
+        $suspendedCount = 0;
 
         $headers = ['ID', 'Agency', 'Plan', 'Cycle', 'Days Left', 'Storage', 'Action'];
         $rows = [];
@@ -73,34 +74,34 @@ class CheckAgencyExpiryAlerts extends Command
                 if ($result['success']) {
                     $sentCount++;
                 }
-
-                $rows[] = [
-                    $agency->id,
-                    Str::limit($agency->name, 20),
-                    $expiry['plan_name'],
-                    $expiry['cycle_label'],
-                    $expiry['days_left'],
-                    $storage['total_formatted'],
-                    $statusMsg,
-                ];
             } else {
                 $skippedCount++;
                 $skipReason = $expiry['sent_today'] ? 'Sent Today' : 'Not Due (' . $expiry['days_left'] . 'd left)';
-                $rows[] = [
-                    $agency->id,
-                    Str::limit($agency->name, 20),
-                    $expiry['plan_name'],
-                    $expiry['cycle_label'],
-                    $expiry['days_left'],
-                    $storage['total_formatted'],
-                    "SKIPPED ({$skipReason})",
-                ];
+                $statusMsg = "SKIPPED ({$skipReason})";
             }
+
+            if ($service->enforceAutoSuspension($agency, $expiry)) {
+                $suspendedCount++;
+                $statusMsg .= " + AUTO-SUSPENDED (>2d expired)";
+                $this->warn("   -> Auto-suspended [{$agency->id}] {$agency->name} (expired > 2 days, no hold).");
+            } elseif ($expiry['billing_hold'] && $expiry['is_over_grace']) {
+                $statusMsg .= " [BILLING HOLD]";
+            }
+
+            $rows[] = [
+                $agency->id,
+                Str::limit($agency->name, 20),
+                $expiry['plan_name'],
+                $expiry['cycle_label'],
+                $expiry['days_left'],
+                $storage['total_formatted'],
+                $statusMsg,
+            ];
         }
 
         $this->table($headers, $rows);
 
-        $this->info("\nSummary: {$sentCount} alert(s) sent, {$skippedCount} skipped.");
+        $this->info("\nSummary: {$sentCount} alert(s) sent, {$skippedCount} skipped, {$suspendedCount} auto-suspended.");
         return 0;
     }
 }

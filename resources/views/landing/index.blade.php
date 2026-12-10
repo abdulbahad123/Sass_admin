@@ -169,27 +169,27 @@
         }
         /* Floating Glassmorphic Sticky Navbar */
         .glass-navbar {
-            background: rgba(255, 255, 255, 0.72);
-            backdrop-filter: blur(18px) saturate(180%);
-            -webkit-backdrop-filter: blur(18px) saturate(180%);
-            border: 1px solid rgba(255, 255, 255, 0.85);
+            background: rgba(255, 255, 255, 0.58);
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.75);
             box-shadow: 0 10px 30px -6px rgba(15, 23, 42, 0.1), 0 4px 12px -2px rgba(15, 23, 42, 0.05);
             transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
         html.dark .glass-navbar {
-            background: rgba(15, 23, 42, 0.68);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            box-shadow: 0 12px 36px -6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 12px 36px -6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.1);
         }
         #siteHeader.is-scrolled .glass-navbar {
-            background: rgba(255, 255, 255, 0.8);
+            background: rgba(255, 255, 255, 0.78);
             border-color: rgba(226, 232, 240, 0.9);
             box-shadow: 0 16px 40px -8px rgba(15, 23, 42, 0.16), 0 6px 16px -4px rgba(15, 23, 42, 0.08);
         }
         html.dark #siteHeader.is-scrolled .glass-navbar {
-            background: rgba(11, 15, 25, 0.78);
+            background: rgba(15, 23, 42, 0.58);
             border-color: rgba(255, 255, 255, 0.16);
-            box-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            box-shadow: 0 18px 44px -8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
         }
         .glass-mobile-drawer {
             background: rgba(255, 255, 255, 0.88);
@@ -221,8 +221,8 @@
     @endif
 
     <!-- STICKY FLOATING GLASSMORPHIC NAVBAR -->
-    <header id="siteHeader" class="sticky top-0 z-50 w-full px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-2 sm:pb-3 transition-all duration-300">
-        <div class="glass-navbar max-w-[1340px] mx-auto rounded-full px-4 sm:px-6 lg:px-8">
+    <header id="siteHeader" class="sticky top-0 z-50 w-full px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-2 sm:pb-3 -mb-[86px] sm:-mb-[102px] bg-transparent pointer-events-none transition-all duration-300">
+        <div class="glass-navbar pointer-events-auto max-w-[1340px] mx-auto rounded-full px-4 sm:px-6 lg:px-8">
             <div class="flex items-center justify-between h-16 sm:h-[74px] transition-all duration-300">
                 <!-- Logo (Increased Size & Dual Dark/White Mode Support) -->
                 @php
@@ -378,7 +378,7 @@
         </div>
 
         <!-- Mobile Drawer Menu -->
-        <div id="mobileMenu" class="hidden lg:hidden glass-mobile-drawer max-w-[1340px] mx-auto mt-2 rounded-2xl px-4 pt-4 pb-6 space-y-2 shadow-2xl">
+        <div id="mobileMenu" class="hidden lg:hidden pointer-events-auto glass-mobile-drawer max-w-[1340px] mx-auto mt-2 rounded-2xl px-4 pt-4 pb-6 space-y-2 shadow-2xl">
             <a href="#hero" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Home</a>
             <a href="#about" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Solutions</a>
             <a href="#pricing" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-[#1e293b]">Pricing</a>
@@ -392,7 +392,7 @@
     </header>
 
     <!-- SECTION 1: HERO SECTION -->
-    <section id="hero" class="relative py-8 sm:py-10 lg:py-12 overflow-hidden bg-gradient-to-b from-orange-50/60 via-amber-50/20 to-transparent dark:from-indigo-950/40 dark:via-purple-900/20 dark:to-[#0B0F19] reveal">
+    <section id="hero" class="relative pt-28 sm:pt-32 lg:pt-36 pb-8 sm:pb-10 lg:pb-12 overflow-hidden bg-gradient-to-b from-orange-50/60 via-amber-50/20 to-transparent dark:from-indigo-950/40 dark:via-purple-900/20 dark:to-[#0B0F19] reveal">
         <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 

@@ -85,9 +85,14 @@
                         </div>
                     </div>
 
-                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                        {{ ucfirst($agency->status) }}
-                    </span>
+                    <div class="flex flex-col items-end gap-1">
+                        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold {{ $agency->status === 'active' ? 'bg-emerald-100 text-emerald-700' : ($agency->status === 'suspended' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700') }}">
+                            {{ ucfirst($agency->status) }}
+                        </span>
+                        @if(!empty($agency->billing_hold))
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-indigo-100 text-indigo-700 border border-indigo-200 uppercase">Billing Hold</span>
+                        @endif
+                    </div>
                 </div>
 
                 <!-- Hierarchy & Sub-Agency Info -->
@@ -124,7 +129,11 @@
                         <span class="text-violet-700/80 block text-[11px] font-bold uppercase tracking-wider">Agency Price</span>
                         <span class="font-extrabold text-violet-800 text-xs mt-0.5 inline-flex items-center space-x-1">
                             <i data-lucide="tag" class="w-3.5 h-3.5 text-violet-600"></i>
-                            <span>{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription?->amount ?? 0) }}/{{ $agency->subscription?->billing_cycle === 'yearly' ? 'yr' : 'mo' }}</span>
+                            @php
+                                $gridCycle = strtolower((string) ($agency->subscription?->billing_cycle ?? 'monthly'));
+                                $gridSuffix = str_contains($gridCycle, 'year') ? 'yr' : ((str_contains($gridCycle, '6_month') || str_contains($gridCycle, 'half')) ? '6mo' : 'mo');
+                            @endphp
+                            <span>{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription?->amount ?? 0) }}/{{ $gridSuffix }}</span>
                         </span>
                     </div>
                     <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
@@ -272,7 +281,11 @@
                                 <div class="space-y-1">
                                     <div class="font-bold text-slate-900 flex items-center gap-1">
                                         <i data-lucide="tag" class="w-3.5 h-3.5 text-violet-600"></i>
-                                        <span>{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription?->amount ?? 0) }}/{{ $agency->subscription?->billing_cycle === 'yearly' ? 'yr' : 'mo' }}</span>
+                                        @php
+                                            $listCycle = strtolower((string) ($agency->subscription?->billing_cycle ?? 'monthly'));
+                                            $listSuffix = str_contains($listCycle, 'year') ? 'yr' : ((str_contains($listCycle, '6_month') || str_contains($listCycle, 'half')) ? '6mo' : 'mo');
+                                        @endphp
+                                        <span>{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription?->amount ?? 0) }}/{{ $listSuffix }}</span>
                                     </div>
                                     <div class="text-slate-600 text-[11px] flex items-center gap-1">
                                         <i data-lucide="users" class="w-3.5 h-3.5 text-emerald-600"></i>
@@ -297,9 +310,14 @@
                             </td>
 
                             <td class="py-4 px-4 align-top">
-                                <span class="px-2.5 py-1 rounded-full text-[10px] font-bold {{ $agency->status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">
-                                    {{ ucfirst($agency->status) }}
-                                </span>
+                                <div class="flex flex-col items-start gap-1">
+                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold {{ $agency->status === 'active' ? 'bg-emerald-100 text-emerald-700' : ($agency->status === 'suspended' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700') }}">
+                                        {{ ucfirst($agency->status) }}
+                                    </span>
+                                    @if(!empty($agency->billing_hold))
+                                        <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-indigo-100 text-indigo-700 border border-indigo-200 uppercase">Billing Hold</span>
+                                    @endif
+                                </div>
                             </td>
 
                             <td class="py-4 px-4 align-top text-right whitespace-nowrap">
@@ -451,8 +469,9 @@
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Billing Cycle</label>
                     <select name="billing_cycle" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
-                        <option value="monthly" selected>Per Month (/mo)</option>
-                        <option value="yearly">Per Year (/yr)</option>
+                        <option value="monthly" selected>Per Month (1 Month)</option>
+                        <option value="6_months">Half-Yearly (6 Months)</option>
+                        <option value="yearly">Per Year (Yearly)</option>
                     </select>
                 </div>
                 <div>
@@ -556,8 +575,9 @@
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Billing Cycle</label>
                     <select id="ea_billing_cycle" name="billing_cycle" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
-                        <option value="monthly">Per Month (/mo)</option>
-                        <option value="yearly">Per Year (/yr)</option>
+                        <option value="monthly">Per Month (1 Month)</option>
+                        <option value="6_months">Half-Yearly (6 Months)</option>
+                        <option value="yearly">Per Year (Yearly)</option>
                     </select>
                 </div>
                 <div>
@@ -999,7 +1019,15 @@
         document.getElementById('ea_custom_domain').value = agency.custom_domain || '';
         document.getElementById('ea_max_clients').value = agency.max_clients || 100;
         document.getElementById('ea_price_monthly').value = (agency.subscription && agency.subscription.amount != null) ? agency.subscription.amount : 2999;
-        document.getElementById('ea_billing_cycle').value = (agency.subscription && agency.subscription.billing_cycle) ? agency.subscription.billing_cycle : 'monthly';
+        var rawCycle = (agency.subscription && agency.subscription.billing_cycle) ? String(agency.subscription.billing_cycle).toLowerCase() : 'monthly';
+        if (rawCycle.indexOf('6_month') !== -1 || rawCycle.indexOf('half') !== -1) {
+            rawCycle = '6_months';
+        } else if (rawCycle.indexOf('year') !== -1) {
+            rawCycle = 'yearly';
+        } else {
+            rawCycle = 'monthly';
+        }
+        document.getElementById('ea_billing_cycle').value = rawCycle;
         var hideAttrEl = document.getElementById('ea_hide_developer_attribution');
         if (hideAttrEl) {
             hideAttrEl.checked = (agency.hide_developer_attribution == 1 || agency.hide_developer_attribution === true);

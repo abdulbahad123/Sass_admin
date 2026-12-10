@@ -88,6 +88,9 @@ class LoginController extends Controller
 
             $agencyUser = null;
             if ($agency) {
+                if ($agency->type !== 'master' && app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($agency)) {
+                    return response()->view('whitelabel.suspended', compact('agency'), 503);
+                }
                 $agencyUser = \App\Models\User::where('agency_id', $agency->id)->first()
                     ?? \App\Models\User::where('email', $agency->email)->first();
             }
@@ -140,7 +143,14 @@ class LoginController extends Controller
 
             if ($user->status !== 'active') {
                 Auth::logout();
-                return back()->withErrors(['email' => 'Account is inactive. Please contact support.']);
+                return back()->withErrors(['email' => 'Account is suspended or inactive. Please contact support or renew your subscription.']);
+            }
+
+            if ($user->isWhiteLabelAgency() && $user->agency) {
+                if (app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($user->agency)) {
+                    Auth::logout();
+                    return back()->withErrors(['email' => 'Your White-Label agency account is suspended (expired past 2-day grace period or suspended by admin). Please contact support to renew.']);
+                }
             }
 
             $host = strtolower($request->getHost());
