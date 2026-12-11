@@ -1401,24 +1401,52 @@
                 </h2>
             </div>
 
-            <!-- Monthly / Offyearly / Yearly Toggle with Save 27% curved badge -->
+            @php
+                $rawMonthly = (!empty($data['lp_pricing_monthly']) && $data['lp_pricing_monthly'] != '999') ? $data['lp_pricing_monthly'] : '4,000';
+                $rawMidterm = (!empty($data['lp_pricing_midterm']) && $data['lp_pricing_midterm'] != '2,700') ? $data['lp_pricing_midterm'] : '27,000';
+                $rawYearly  = (!empty($data['lp_pricing_yearly'])  && $data['lp_pricing_yearly']  != '799')   ? $data['lp_pricing_yearly']  : '35,000';
+
+                $numMonthly = (float) preg_replace('/[^0-9.]/', '', (string) $rawMonthly);
+                $numMidterm = (float) preg_replace('/[^0-9.]/', '', (string) $rawMidterm);
+                $numYearly  = (float) preg_replace('/[^0-9.]/', '', (string) $rawYearly);
+
+                $yearlyMonthlyTotal = $numMonthly * 12;
+                $yearlySaveAmt = max(0, (int) round($yearlyMonthlyTotal - $numYearly));
+                $yearlySavePct = ($yearlyMonthlyTotal > 0 && $yearlySaveAmt > 0) ? (int) round(($yearlySaveAmt / $yearlyMonthlyTotal) * 100) : 0;
+
+                $halfMonthlyTotal = $numMonthly * 6;
+                $halfSaveAmt = max(0, (int) round($halfMonthlyTotal - $numMidterm));
+                $halfSavePct = ($halfMonthlyTotal > 0 && $halfSaveAmt > 0) ? (int) round(($halfSaveAmt / $halfMonthlyTotal) * 100) : 0;
+            @endphp
+
+            <!-- Monthly / Half-yearly / Yearly Toggle with Green Offer Badge Above & Green Subtext Below -->
             <div class="flex flex-col items-center justify-center mb-8">
-                <div class="flex items-center space-x-4">
-                    <div class="bg-white dark:bg-[#0B0F19] p-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm flex items-center relative">
-                        <div id="pricingToggleBg" class="absolute left-1.5 top-1.5 bottom-1.5 w-[95px] btn-gradient rounded-full transition-all duration-300 ease-in-out" style="transform: translateX(190px);"></div>
-                        <button type="button" id="toggleMonthlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('monthly')">Monthly</button>
-                        <button type="button" id="toggleMidtermBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('midterm')">Half-yearly</button>
-                        <button type="button" id="toggleYearlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-white transition-colors duration-300" onclick="window.setPricingPlan('yearly')">Yearly</button>
+                @if($yearlySaveAmt > 0)
+                    <div class="flex flex-col items-center mb-2.5">
+                        <div id="pricingTopOfferBadge" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-green-600 text-white text-xs sm:text-[13px] font-extrabold shadow-lg shadow-emerald-500/25 border border-emerald-400/50">
+                            <i class="fas fa-tag text-amber-300 text-xs"></i>
+                            <span id="pricingTopOfferText">Save {{ $yearlySavePct }}% (₹{{ number_format($yearlySaveAmt) }}) with yearly billing!</span>
+                        </div>
+                        <div class="w-2.5 h-2.5 bg-green-600 rotate-45 -mt-1.5 rounded-[1px]"></div>
                     </div>
-                    <div class="text-xs font-extrabold text-[#ff3d00] flex items-center gap-1 bg-orange-100 dark:bg-orange-950/60 px-3 py-1 rounded-full border border-orange-200 dark:border-orange-800 shadow-xs">
-                        <i class="fas fa-reply fa-flip-vertical text-xs"></i>
-                        <span>Save 27% (₹13,000)</span>
-                    </div>
+                @endif
+
+                <div class="bg-white dark:bg-[#0B0F19] p-1.5 rounded-full border border-slate-200 dark:border-slate-700 shadow-sm flex items-center relative">
+                    <div id="pricingToggleBg" class="absolute left-1.5 top-1.5 bottom-1.5 w-[95px] btn-gradient rounded-full transition-all duration-300 ease-in-out" style="transform: translateX(190px);"></div>
+                    <button type="button" id="toggleMonthlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('monthly')">Monthly</button>
+                    <button type="button" id="toggleMidtermBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 transition-colors duration-300" onclick="window.setPricingPlan('midterm')">Half-yearly</button>
+                    <button type="button" id="toggleYearlyBtn" class="relative z-10 w-[95px] py-2 text-xs sm:text-sm font-bold text-white transition-colors duration-300" onclick="window.setPricingPlan('yearly')">Yearly</button>
                 </div>
                 
-                <div id="pricingSubtextContainer" class="mt-4 bg-orange-50 dark:bg-orange-950/30 px-5 py-2 rounded-full border border-orange-200/80 dark:border-orange-800/50 shadow-sm flex items-center space-x-2 transition-all">
-                    <i id="pricingSubtextIcon" class="far fa-calendar-alt text-[#ff3d00] text-xs"></i>
-                    <span id="pricingSubtext" class="text-xs font-bold text-[#c2410c] dark:text-orange-300">Yearly Plan Selected — Pay ₹35,000/year (Save ₹13,000 annually!)</span>
+                <div id="pricingSubtextContainer" class="mt-4 bg-emerald-50 dark:bg-emerald-950/40 px-5 py-2 rounded-full border border-emerald-200 dark:border-emerald-700/60 shadow-sm flex items-center space-x-2 transition-all">
+                    <i id="pricingSubtextIcon" class="far fa-calendar-alt text-emerald-600 dark:text-emerald-400 text-xs"></i>
+                    <span id="pricingSubtext" class="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        @if($yearlySaveAmt > 0)
+                            Yearly Plan Selected — Pay ₹{{ $rawYearly }}/year (Save ₹{{ number_format($yearlySaveAmt) }} • {{ $yearlySavePct }}% off vs monthly!)
+                        @else
+                            Yearly Plan Selected — Pay ₹{{ $rawYearly }}/year
+                        @endif
+                    </span>
                 </div>
             </div>
 
@@ -1452,9 +1480,11 @@
                         </p>
 
                         <!-- Price Box -->
-                        <div class="pt-2 pb-1 flex items-baseline space-x-2">
-                            <span id="priceMainAmount" class="font-heading font-black text-4xl sm:text-5xl lg:text-[54px] text-slate-900 dark:text-white tracking-tight">₹{{ (!empty($data['lp_pricing_yearly']) && $data['lp_pricing_yearly'] != '799') ? $data['lp_pricing_yearly'] : '35,000' }}</span>
+                        <div class="pt-2 pb-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                            <span id="priceMainAmount" class="font-heading font-black text-4xl sm:text-5xl lg:text-[54px] text-slate-900 dark:text-white tracking-tight">₹{{ $rawYearly }}</span>
                             <span id="priceMainPeriod" class="text-sm sm:text-base font-semibold text-slate-500 dark:text-slate-400">/ year</span>
+                            <span id="priceCompareStrike" class="text-base sm:text-lg font-bold text-slate-400 line-through {{ $yearlySaveAmt > 0 ? '' : 'hidden' }}">₹{{ number_format($yearlyMonthlyTotal) }}</span>
+                            <span id="priceSavePill" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/60 {{ $yearlySaveAmt > 0 ? '' : 'hidden' }}">Save {{ $yearlySavePct }}%</span>
                         </div>
 
                         <!-- CTA Button -->
@@ -2725,10 +2755,23 @@
 
     <!-- GLOBAL SCRIPTS FOR PRICING TOGGLE & BOOK FREE LIVE DEMO MODAL -->
     <script>
-        // Pricing Plan Toggle (Monthly, Midterm, Yearly)
+        // Pricing Plan Toggle (Monthly, Half-yearly, Yearly)
         const pMonthly = '{{ (!empty($data['lp_pricing_monthly']) && $data['lp_pricing_monthly'] != '999') ? $data['lp_pricing_monthly'] : '4,000' }}';
         const pMidterm = '{{ (!empty($data['lp_pricing_midterm']) && $data['lp_pricing_midterm'] != '2,700') ? $data['lp_pricing_midterm'] : '27,000' }}';
         const pYearly = '{{ (!empty($data['lp_pricing_yearly']) && $data['lp_pricing_yearly'] != '799') ? $data['lp_pricing_yearly'] : '35,000' }}';
+
+        const parsePriceNum = (val) => parseFloat(String(val).replace(/[^0-9.]/g, '')) || 0;
+        const nMonthly = parsePriceNum(pMonthly);
+        const nMidterm = parsePriceNum(pMidterm);
+        const nYearly = parsePriceNum(pYearly);
+
+        const yearlyBaseTotal = nMonthly * 12;
+        const yearlySaveAmt = Math.max(0, Math.round(yearlyBaseTotal - nYearly));
+        const yearlySavePct = (yearlyBaseTotal > 0 && yearlySaveAmt > 0) ? Math.round((yearlySaveAmt / yearlyBaseTotal) * 100) : 0;
+
+        const halfBaseTotal = nMonthly * 6;
+        const halfSaveAmt = Math.max(0, Math.round(halfBaseTotal - nMidterm));
+        const halfSavePct = (halfBaseTotal > 0 && halfSaveAmt > 0) ? Math.round((halfSaveAmt / halfBaseTotal) * 100) : 0;
 
         window.setPricingPlan = function(plan) {
             const toggleBg = document.getElementById('pricingToggleBg');
@@ -2737,6 +2780,8 @@
             const btnYearly = document.getElementById('toggleYearlyBtn');
             const priceAmount = document.getElementById('priceMainAmount');
             const pricePeriod = document.getElementById('priceMainPeriod');
+            const priceStrike = document.getElementById('priceCompareStrike');
+            const priceSavePill = document.getElementById('priceSavePill');
             const subtext = document.getElementById('pricingSubtext');
             const includedText = document.getElementById('pricingIncludedPlanText');
 
@@ -2755,7 +2800,13 @@
                 }
                 if (priceAmount) priceAmount.textContent = '₹' + pMonthly;
                 if (pricePeriod) pricePeriod.textContent = '/ month';
-                if (subtext) subtext.textContent = 'Monthly Plan Selected — Switch to Yearly for ₹' + pYearly + '/year (Save over 27%)';
+                if (priceStrike) priceStrike.classList.add('hidden');
+                if (priceSavePill) priceSavePill.classList.add('hidden');
+                if (subtext) {
+                    subtext.textContent = yearlySaveAmt > 0
+                        ? `Monthly Plan Selected — Switch to Yearly for ₹${pYearly}/year (Save ${yearlySavePct}% / ₹${yearlySaveAmt.toLocaleString('en-IN')})`
+                        : `Monthly Plan Selected — Pay ₹${pMonthly}/month`;
+                }
                 if (includedText) includedText.textContent = 'All features included in monthly plan';
             } else if (plan === 'midterm') {
                 if (toggleBg) toggleBg.style.transform = 'translateX(95px)';
@@ -2764,9 +2815,29 @@
                     btnMidterm.classList.add('text-white');
                 }
                 if (priceAmount) priceAmount.textContent = '₹' + pMidterm;
-                if (pricePeriod) pricePeriod.textContent = '/ offyearly';
-                if (subtext) subtext.textContent = 'Offyearly Plan Selected — Special rate ₹' + pMidterm + ' for multi-month access!';
-                if (includedText) includedText.textContent = 'All features included in offyearly plan';
+                if (pricePeriod) pricePeriod.textContent = '/ 6 months';
+                if (priceStrike) {
+                    if (halfSaveAmt > 0) {
+                        priceStrike.textContent = '₹' + halfBaseTotal.toLocaleString('en-IN');
+                        priceStrike.classList.remove('hidden');
+                    } else {
+                        priceStrike.classList.add('hidden');
+                    }
+                }
+                if (priceSavePill) {
+                    if (halfSaveAmt > 0) {
+                        priceSavePill.textContent = `Save ${halfSavePct}%`;
+                        priceSavePill.classList.remove('hidden');
+                    } else {
+                        priceSavePill.classList.add('hidden');
+                    }
+                }
+                if (subtext) {
+                    subtext.textContent = halfSaveAmt > 0
+                        ? `Half-yearly Plan Selected — Pay ₹${pMidterm}/6 months (Save ₹${halfSaveAmt.toLocaleString('en-IN')} • ${halfSavePct}% off vs monthly!)`
+                        : `Half-yearly Plan Selected — Special rate ₹${pMidterm} for 6 months!`;
+                }
+                if (includedText) includedText.textContent = 'All features included in half-yearly plan';
             } else {
                 if (toggleBg) toggleBg.style.transform = 'translateX(190px)';
                 if (btnYearly) {
@@ -2775,7 +2846,27 @@
                 }
                 if (priceAmount) priceAmount.textContent = '₹' + pYearly;
                 if (pricePeriod) pricePeriod.textContent = '/ year';
-                if (subtext) subtext.textContent = 'Yearly Plan Selected — Pay ₹35,000/year (Save ₹13,000 annually!)';
+                if (priceStrike) {
+                    if (yearlySaveAmt > 0) {
+                        priceStrike.textContent = '₹' + yearlyBaseTotal.toLocaleString('en-IN');
+                        priceStrike.classList.remove('hidden');
+                    } else {
+                        priceStrike.classList.add('hidden');
+                    }
+                }
+                if (priceSavePill) {
+                    if (yearlySaveAmt > 0) {
+                        priceSavePill.textContent = `Save ${yearlySavePct}%`;
+                        priceSavePill.classList.remove('hidden');
+                    } else {
+                        priceSavePill.classList.add('hidden');
+                    }
+                }
+                if (subtext) {
+                    subtext.textContent = yearlySaveAmt > 0
+                        ? `Yearly Plan Selected — Pay ₹${pYearly}/year (Save ₹${yearlySaveAmt.toLocaleString('en-IN')} • ${yearlySavePct}% off vs monthly!)`
+                        : `Yearly Plan Selected — Pay ₹${pYearly}/year`;
+                }
                 if (includedText) includedText.textContent = 'All features included in yearly plan';
             }
         };
