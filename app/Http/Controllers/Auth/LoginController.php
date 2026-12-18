@@ -146,7 +146,9 @@ class LoginController extends Controller
                 return back()->withErrors(['email' => 'Account is suspended or inactive. Please contact support or renew your subscription.']);
             }
 
-            if ($user->isWhiteLabelAgency() && $user->agency) {
+            $isWhiteLabelStaff = $user->isTeamMember() && $user->agency && $user->agency->type === 'white_label';
+
+            if (($user->isWhiteLabelAgency() || $isWhiteLabelStaff) && $user->agency) {
                 if (app(\App\Services\AgencyExpiryService::class)->checkAndEnforceAgencyStatus($user->agency)) {
                     Auth::logout();
                     return back()->withErrors(['email' => 'Your White-Label agency account is suspended (expired past 2-day grace period or suspended by admin). Please contact support to renew.']);
@@ -181,8 +183,8 @@ class LoginController extends Controller
             $isAgencyPortal = $request->boolean('is_agency_portal') || (!$isMainDomain);
 
             if ($isAgencyPortal) {
-                // On agency domains, restrict login strictly to White Label Agency users
-                if (!$user->isWhiteLabelAgency()) {
+                // On agency domains, restrict login strictly to White Label Agency owners & their Team Members
+                if (!$user->isWhiteLabelAgency() && !$isWhiteLabelStaff) {
                     Auth::logout();
                     return back()->withErrors(['email' => 'Access Denied: Super Admin and Master Label accounts cannot log into the White Label Agency Portal. Please log in via saasreselling.com']);
                 }
@@ -217,7 +219,7 @@ class LoginController extends Controller
                 }
             }
 
-            if (!$user->isSuperAdmin() && !$user->isMasterAgency() && !$user->isWhiteLabelAgency()) {
+            if (!$user->isSuperAdmin() && !$user->isMasterAgency() && !$user->isWhiteLabelAgency() && !$isWhiteLabelStaff) {
                 Auth::logout();
                 return back()->withErrors(['email' => 'Access denied. Administrative privileges required.']);
             }
@@ -238,7 +240,7 @@ class LoginController extends Controller
             $intended = session()->get('url.intended');
             session()->forget('url.intended');
 
-            if ($user->isWhiteLabelAgency()) {
+            if ($user->isWhiteLabelAgency() || $isWhiteLabelStaff) {
                 if ($intended && str_contains($intended, '/whitelabel')) {
                     return redirect($intended);
                 }

@@ -480,7 +480,13 @@ Route::prefix('whitelabel')->name('whitelabel.')->middleware([\App\Http\Middlewa
     Route::post('/clients', [\App\Http\Controllers\WhiteLabel\WhiteLabelClientController::class, 'store'])->name('clients.store');
     Route::get('/products', [\App\Http\Controllers\WhiteLabel\WhiteLabelProductController::class, 'index'])->name('products.index');
     Route::get('/subscriptions', [\App\Http\Controllers\WhiteLabel\WhiteLabelSubscriptionController::class, 'index'])->name('subscriptions.index');
-    Route::get('/team', [\App\Http\Controllers\WhiteLabel\WhiteLabelGeneralController::class, 'team'])->name('team.index');
+    Route::get('/team', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'index'])->name('team.index');
+    Route::post('/team', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'store'])->name('team.store');
+    Route::put('/team/{member}', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'update'])->name('team.update');
+    Route::delete('/team/{member}', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'destroy'])->name('team.destroy');
+    Route::post('/team/roles', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'storeRole'])->name('team.roles.store');
+    Route::put('/team/roles/{role}', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'updateRole'])->name('team.roles.update');
+    Route::delete('/team/roles/{role}', [\App\Http\Controllers\WhiteLabel\WhiteLabelTeamController::class, 'destroyRole'])->name('team.roles.destroy');
     Route::get('/activity-logs', [\App\Http\Controllers\WhiteLabel\WhiteLabelGeneralController::class, 'activityLogs'])->name('activity-logs.index');
 
     // Billing & Support Section

@@ -72,8 +72,12 @@ class User extends Authenticatable
 
     public function hasPermission($permission)
     {
-        if ($this->id === 1 || $this->isSuperAdmin() || $this->email === 'admin@platform.com' || $this->roles()->count() === 0) {
+        if ($this->id === 1 || $this->isSuperAdmin() || $this->email === 'admin@platform.com') {
             return true;
+        }
+
+        if ($this->roles()->count() === 0) {
+            return !$this->isTeamMember();
         }
 
         if (is_array($permission)) {
@@ -89,8 +93,12 @@ class User extends Authenticatable
 
     public function canAccessMenu($permissions): bool
     {
-        if ($this->id === 1 || $this->isSuperAdmin() || $this->email === 'admin@platform.com' || $this->roles()->count() === 0) {
+        if ($this->id === 1 || $this->isSuperAdmin() || $this->email === 'admin@platform.com') {
             return true;
+        }
+
+        if ($this->roles()->count() === 0) {
+            return !$this->isTeamMember();
         }
 
         if (is_string($permissions)) {
@@ -120,5 +128,10 @@ class User extends Authenticatable
     public function isClient(): bool
     {
         return $this->role === 'client';
+    }
+
+    public function isTeamMember(): bool
+    {
+        return $this->role === 'team_member';
     }
 }

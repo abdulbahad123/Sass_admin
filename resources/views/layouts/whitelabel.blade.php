@@ -97,7 +97,15 @@
                     </button>
                 </div>
 
+                @php
+                    $wlAuthUser = auth()->user();
+                    $wlRoleLabel = $wlAuthUser && $wlAuthUser->isTeamMember()
+                        ? ($wlAuthUser->roles->first()->name ?? 'Team Member')
+                        : 'Agency Owner';
+                @endphp
+
                 <!-- Main Active Dashboard Button (Blue background when active) -->
+                @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-dashboard'))
                 <div>
                     <a href="{{ route('whitelabel.dashboard') }}" 
                        class="flex items-center space-x-3 px-4 py-3 rounded-2xl font-bold text-xs transition-all duration-200 shadow-md {{ request()->routeIs('whitelabel.dashboard') ? 'bg-blue-600 text-white shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
@@ -105,43 +113,57 @@
                         <span>Dashboard</span>
                     </a>
                 </div>
+                @endif
 
                 <!-- Nav Group 1: MANAGE -->
+                @if(!$wlAuthUser || $wlAuthUser->canAccessMenu(['wl-clients', 'wl-products', 'wl-subscriptions', 'wl-team', 'wl-activity-logs']))
                 <div class="space-y-1">
                     <p class="px-4 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">Manage</p>
                     
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-clients'))
                     <a href="{{ route('whitelabel.clients.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.clients.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="users" class="w-4 h-4"></i>
                         <span>Clients</span>
                     </a>
+                    @endif
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-products'))
                     <a href="{{ route('whitelabel.products.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.products.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="box" class="w-4 h-4"></i>
                         <span>Products & Access</span>
                     </a>
+                    @endif
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-subscriptions'))
                     <a href="{{ route('whitelabel.subscriptions.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.subscriptions.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="repeat" class="w-4 h-4"></i>
                         <span>My Subscription</span>
                     </a>
+                    @endif
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-team'))
                     <a href="{{ route('whitelabel.team.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.team.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="user-check" class="w-4 h-4"></i>
                         <span>Team Members</span>
                     </a>
+                    @endif
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-activity-logs'))
                     <a href="{{ route('whitelabel.activity-logs.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.activity-logs.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="activity" class="w-4 h-4"></i>
                         <span>Activity Logs</span>
                     </a>
+                    @endif
                 </div>
+                @endif
 
                 <!-- Nav Group 2: BILLING & SUPPORT -->
+                @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-tickets'))
                 <div class="space-y-1 pt-3 border-t border-slate-800/80">
                     <p class="px-4 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">Billing & Support</p>
 
@@ -162,8 +184,10 @@
                         @endif
                     </a>
                 </div>
+                @endif
 
                 <!-- Nav Group 3: WEBSITE & LANDING PAGE -->
+                @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-website'))
                 <div class="space-y-1 pt-3 border-t border-slate-800/80">
                     <p class="px-4 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">Website Management</p>
 
@@ -237,29 +261,38 @@
                         </div>
                     </div>
                 </div>
+                @endif
 
                 <!-- Nav Group 4: CONFIGURATION -->
+                @if(!$wlAuthUser || $wlAuthUser->canAccessMenu(['wl-branding', 'wl-ai-settings', 'wl-whatsapp-gateway']))
                 <div class="space-y-1 pt-3 border-t border-slate-800/80">
                     <p class="px-4 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">Configuration</p>
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-branding'))
                     <a href="{{ route('whitelabel.branding.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.branding.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="settings" class="w-4 h-4"></i>
                         <span>Branding & Settings</span>
                     </a>
+                    @endif
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-ai-settings'))
                     <a href="{{ route('whitelabel.ai-settings.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.ai-settings.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="cpu" class="w-4 h-4 text-purple-400"></i>
                         <span>AI Engine & API Keys</span>
                     </a>
+                    @endif
 
+                    @if(!$wlAuthUser || $wlAuthUser->canAccessMenu('wl-whatsapp-gateway'))
                     <a href="{{ route('whitelabel.whatsapp-gateway.index') }}" 
                        class="flex items-center space-x-3 px-4 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->routeIs('whitelabel.whatsapp-gateway.*') ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:bg-slate-900 hover:text-white' }}">
                         <i data-lucide="message-square" class="w-4 h-4 text-emerald-400"></i>
                         <span>WhatsApp Gateway</span>
                     </a>
+                    @endif
                 </div>
+                @endif
 
             </div>
 
@@ -271,7 +304,7 @@
                     </div>
                     <div class="truncate">
                         <p class="text-xs font-bold text-white truncate">{{ auth()->user()->name ?? ($user->name ?? 'Rahul Sharma') }}</p>
-                        <p class="text-[10px] text-slate-400 truncate">Agency Owner</p>
+                        <p class="text-[10px] text-slate-400 truncate">{{ $wlRoleLabel }}</p>
                     </div>
                 </div>
                 <form action="{{ route('logout') }}" method="POST" class="shrink-0">
@@ -420,7 +453,7 @@
                         </div>
                         <div class="hidden md:block text-left">
                             <h4 class="text-xs font-bold text-slate-900 font-heading leading-tight">{{ auth()->user()->name ?? ($user->name ?? 'Rahul Sharma') }}</h4>
-                            <p class="text-[10px] text-slate-400 font-medium">Agency Owner</p>
+                            <p class="text-[10px] text-slate-400 font-medium">{{ $wlRoleLabel }}</p>
                         </div>
                     </div>
 
