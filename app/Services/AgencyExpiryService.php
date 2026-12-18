@@ -83,12 +83,12 @@ class AgencyExpiryService
             }
         }
 
-        // 3. Calculate days left
+        // 3. Calculate days left (calendar-day accurate)
         $now = now();
-        $daysLeft = (int) round($now->floatDiffInDays($endsAt, false));
+        $daysLeft = (int) $now->copy()->startOfDay()->diffInDays($endsAt->copy()->startOfDay(), false);
 
-        $isExpired = $daysLeft < 0;
-        $isExpiringSoon = $daysLeft <= $thresholdDays && $daysLeft >= 0;
+        $isExpired = $now->gt($endsAt) || $daysLeft < 0;
+        $isExpiringSoon = !$isExpired && $daysLeft <= $thresholdDays && $daysLeft >= 0;
         $graceEndsAt = $endsAt->copy()->addDays(2);
         $isOverGrace = $now->gt($graceEndsAt);
 
