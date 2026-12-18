@@ -29,7 +29,7 @@
     @endphp
 
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        @foreach($orderedProducts as $prod)
+        @forelse($orderedProducts as $prod)
             @php
                 $pIdent = strtolower(trim(($prod->slug ?? '') . ' ' . ($prod->name ?? '')));
                 $isEcomFallback = str_contains($pIdent, 'ecom') || str_contains($pIdent, 'launchshop') || str_contains($pIdent, 'store') || str_contains($pIdent, 'shop');
@@ -67,7 +67,13 @@
                     </a>
                 </div>
             </div>
-        @endforeach
+        @empty
+            <div class="col-span-full card-white rounded-2xl p-10 text-center border border-slate-200 space-y-2">
+                <i data-lucide="lock" class="w-8 h-8 text-slate-300 mx-auto"></i>
+                <p class="text-sm font-bold text-slate-700">No products assigned to your role</p>
+                <p class="text-xs text-slate-500">Contact your agency owner to grant product access for your role.</p>
+            </div>
+        @endforelse
 </div>
 </div>
 @endsection

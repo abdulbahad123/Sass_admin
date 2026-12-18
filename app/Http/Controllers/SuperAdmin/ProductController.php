@@ -160,7 +160,14 @@ class ProductController extends Controller
 
     public function launchAdmin(Request $request, Product $product)
     {
-        $agency = \App\Models\Agency::resolveCurrent($request, auth()->user());
+        $authUser = auth()->user();
+        if ($authUser && $authUser->isTeamMember()) {
+            if (!$authUser->canAccessMenu('wl-products') || !$authUser->canAccessMenu('wl-product-' . $product->id)) {
+                abort(403, 'Access Denied: Your assigned role does not have permission to access this product.');
+            }
+        }
+
+        $agency = \App\Models\Agency::resolveCurrent($request, $authUser);
         // Use the agency's custom domain only if it actually has one set.
         // If agency is null or has no custom_domain, fall back to the actual request host.
         // This prevents the super admin from inheriting a white_label agency's domain

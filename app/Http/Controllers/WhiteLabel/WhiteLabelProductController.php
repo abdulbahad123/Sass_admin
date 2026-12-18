@@ -29,6 +29,12 @@ class WhiteLabelProductController extends Controller
             ? $agencyProducts 
             : Product::where('is_active', true)->get();
 
+        if ($user && $user->isTeamMember()) {
+            $products = $products->filter(function ($prod) use ($user) {
+                return $user->canAccessMenu('wl-product-' . $prod->id);
+            })->values();
+        }
+
         $products = $products->sortBy(function ($prod) {
             $identifier = strtolower(trim(($prod->slug ?? '') . ' ' . ($prod->name ?? '')));
             // 1) Ecom Builder

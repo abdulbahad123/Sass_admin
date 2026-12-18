@@ -167,17 +167,35 @@
                             </span>
                         </div>
 
+                        @php
+                            $sidebarPerms = $role->permissions->where('category', 'whitelabel');
+                            $prodPerms = $role->permissions->where('category', 'whitelabel_product');
+                        @endphp
                         <div>
                             <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                                Allowed Sidebar Menus ({{ $role->permissions->count() }})
+                                Allowed Sidebar Menus ({{ $sidebarPerms->count() }})
                             </span>
                             <div class="flex flex-wrap gap-1.5">
-                                @forelse($role->permissions as $perm)
+                                @forelse($sidebarPerms as $perm)
                                     <span class="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
                                         {{ $perm->name }}
                                     </span>
                                 @empty
                                     <span class="text-xs text-slate-400">No sidebar access</span>
+                                @endforelse
+                            </div>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                Allowed Products ({{ $prodPerms->count() }})
+                            </span>
+                            <div class="flex flex-wrap gap-1.5">
+                                @forelse($prodPerms as $pPerm)
+                                    <span class="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                                        {{ $pPerm->name }}
+                                    </span>
+                                @empty
+                                    <span class="text-xs text-slate-400">No product access</span>
                                 @endforelse
                             </div>
                         </div>
@@ -368,7 +386,7 @@
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Sidebar Navigation Permissions</label>
                     <button type="button" onclick="toggleAllPerms('create-perm-checkbox')" class="text-[11px] font-bold text-blue-600 hover:underline">Select / Clear All</button>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto border border-slate-200 rounded-2xl p-4 bg-slate-50">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto border border-slate-200 rounded-2xl p-4 bg-slate-50">
                     @foreach($permissions as $perm)
                         <label class="flex items-start space-x-2.5 p-2.5 rounded-xl bg-white border border-slate-200/80 hover:border-blue-300 cursor-pointer transition">
                             <input type="checkbox" name="permissions[]" value="{{ $perm->id }}" class="create-perm-checkbox mt-0.5 rounded bg-white border-slate-300 text-blue-600">
@@ -380,6 +398,26 @@
                     @endforeach
                 </div>
             </div>
+
+            @if(isset($productPermissions) && $productPermissions->isNotEmpty())
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Product Access (Products &amp; Access)</label>
+                    <button type="button" onclick="toggleAllPerms('create-prod-perm-checkbox')" class="text-[11px] font-bold text-emerald-600 hover:underline">Select / Clear All</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 border border-emerald-200/80 rounded-2xl p-4 bg-emerald-50/40">
+                    @foreach($productPermissions as $pPerm)
+                        <label class="flex items-start space-x-2.5 p-2.5 rounded-xl bg-white border border-emerald-200/80 hover:border-emerald-400 cursor-pointer transition">
+                            <input type="checkbox" name="permissions[]" value="{{ $pPerm->id }}" class="create-prod-perm-checkbox mt-0.5 rounded bg-white border-slate-300 text-emerald-600">
+                            <div>
+                                <span class="block text-xs font-bold text-slate-800">{{ $pPerm->name }}</span>
+                                <span class="block text-[10px] text-slate-500">Allow view &amp; launch</span>
+                            </div>
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+            @endif
 
             <div class="pt-4 flex items-center justify-end space-x-3">
                 <button type="button" onclick="document.getElementById('wlCreateRoleModal').classList.add('hidden')" class="px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800">Cancel</button>
@@ -421,7 +459,7 @@
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Sidebar Navigation Permissions</label>
                     <button type="button" onclick="toggleAllPerms('wl-edit-perm-checkbox')" class="text-[11px] font-bold text-blue-600 hover:underline">Select / Clear All</button>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto border border-slate-200 rounded-2xl p-4 bg-slate-50">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto border border-slate-200 rounded-2xl p-4 bg-slate-50">
                     @foreach($permissions as $perm)
                         <label class="flex items-start space-x-2.5 p-2.5 rounded-xl bg-white border border-slate-200/80 hover:border-blue-300 cursor-pointer transition">
                             <input type="checkbox" name="permissions[]" value="{{ $perm->id }}" class="wl-edit-perm-checkbox mt-0.5 rounded bg-white border-slate-300 text-blue-600" data-perm-id="{{ $perm->id }}">
@@ -433,6 +471,26 @@
                     @endforeach
                 </div>
             </div>
+
+            @if(isset($productPermissions) && $productPermissions->isNotEmpty())
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Product Access (Products &amp; Access)</label>
+                    <button type="button" onclick="toggleAllPerms('wl-edit-prod-perm-checkbox')" class="text-[11px] font-bold text-emerald-600 hover:underline">Select / Clear All</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 border border-emerald-200/80 rounded-2xl p-4 bg-emerald-50/40">
+                    @foreach($productPermissions as $pPerm)
+                        <label class="flex items-start space-x-2.5 p-2.5 rounded-xl bg-white border border-emerald-200/80 hover:border-emerald-400 cursor-pointer transition">
+                            <input type="checkbox" name="permissions[]" value="{{ $pPerm->id }}" class="wl-edit-perm-checkbox wl-edit-prod-perm-checkbox mt-0.5 rounded bg-white border-slate-300 text-emerald-600" data-perm-id="{{ $pPerm->id }}">
+                            <div>
+                                <span class="block text-xs font-bold text-slate-800">{{ $pPerm->name }}</span>
+                                <span class="block text-[10px] text-slate-500">Allow view &amp; launch</span>
+                            </div>
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+            @endif
 
             <div class="pt-4 flex items-center justify-end space-x-3">
                 <button type="button" onclick="document.getElementById('wlEditRoleModal').classList.add('hidden')" class="px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800">Cancel</button>

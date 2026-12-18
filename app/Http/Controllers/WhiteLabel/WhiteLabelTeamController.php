@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Agency;
 use App\Models\AuditLog;
 use App\Models\Permission;
+use App\Models\Product;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class WhiteLabelTeamController extends Controller
         ];
     }
 
-    protected function ensureWhiteLabelSetup(): void
+    protected function ensureWhiteLabelSetup(?Agency $agency = null): void
     {
         try {
             Schema::table('roles', function ($table) {
@@ -53,6 +54,18 @@ class WhiteLabelTeamController extends Controller
                 ]
             );
         }
+
+        $agencyProducts = $agency ? $agency->enabled_products : Product::where('is_active', true)->get();
+        foreach ($agencyProducts as $prod) {
+            Permission::firstOrCreate(
+                ['slug' => 'wl-product-' . $prod->id],
+                [
+                    'name'        => $prod->name,
+                    'description' => "View & launch {$prod->name} in Products & Access",
+                    'category'    => 'whitelabel_product',
+                ]
+            );
+        }
     }
 
     public function index(Request $request)
@@ -64,7 +77,7 @@ class WhiteLabelTeamController extends Controller
             return redirect()->route('whitelabel.dashboard')->with('error', 'Agency profile not found.');
         }
 
-        $this->ensureWhiteLabelSetup();
+        $this->ensureWhiteLabelSetup($agency);
 
         $members = User::where('agency_id', $agency->id)
             ->whereIn('role', ['team_member', 'white_label_agency'])
@@ -84,7 +97,13 @@ class WhiteLabelTeamController extends Controller
             ->sortBy(fn ($p) => array_search($p->slug, $slugOrder, true))
             ->values();
 
-        return view('whitelabel.team.index', compact('user', 'agency', 'members', 'roles', 'permissions'));
+        $enabledProductSlugs = $agency->enabled_products->map(fn ($p) => 'wl-product-' . $p->id)->toArray();
+        $productPermissions = Permission::where('category', 'whitelabel_product')
+            ->whereIn('slug', $enabledProductSlugs)
+            ->orderBy('id')
+            ->get();
+
+        return view('whitelabel.team.index', compact('user', 'agency', 'members', 'roles', 'permissions', 'productPermissions'));
     }
 
     public function store(Request $request)
@@ -201,7 +220,7 @@ class WhiteLabelTeamController extends Controller
             return back()->with('error', 'Agency profile not found.');
         }
 
-        $this->ensureWhiteLabelSetup();
+        $this->ensureWhiteLabelSetup($agency);
 
         $validated = $request->validate([
             'name'          => 'required|string|max:100',
@@ -217,7 +236,7 @@ class WhiteLabelTeamController extends Controller
             return back()->with('error', "A role named '{$validated['name']}' already exists in your agency.");
         }
 
-        $allowedPermIds = Permission::where('category', 'whitelabel')
+        $allowedPermIds = Permission::whereIn('category', ['whitelabel', 'whitelabel_product'])
             ->whereIn('id', $validated['permissions'])
             ->pluck('id')
             ->toArray();
@@ -257,7 +276,7 @@ class WhiteLabelTeamController extends Controller
             'permissions.*' => 'exists:permissions,id',
         ]);
 
-        $allowedPermIds = Permission::where('category', 'whitelabel')
+        $allowedPermIds = Permission::whereIn('category', ['whitelabel', 'whitelabel_product'])
             ->whereIn('id', $validated['permissions'])
             ->pluck('id')
             ->toArray();
