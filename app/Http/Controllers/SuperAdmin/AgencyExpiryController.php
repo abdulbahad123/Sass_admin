@@ -397,14 +397,18 @@ class AgencyExpiryController extends Controller
         }
 
         $validated = $request->validate([
-            'billing_cycle' => 'required|in:monthly,6_months,half_yearly,yearly',
+            'billing_cycle' => 'required|in:monthly,6_months,half_yearly,yearly,custom',
             'amount'        => 'nullable|numeric|min:0',
+            'starts_at'     => 'nullable|date',
+            'ends_at'       => 'nullable|date|after_or_equal:starts_at|required_if:billing_cycle,custom',
         ]);
 
         $res = $this->expiryService->renewAgencySubscription(
             $agency,
             $validated['billing_cycle'],
-            isset($validated['amount']) ? (float) $validated['amount'] : null
+            isset($validated['amount']) ? (float) $validated['amount'] : null,
+            $validated['starts_at'] ?? null,
+            $validated['ends_at'] ?? null
         );
 
         return response()->json([

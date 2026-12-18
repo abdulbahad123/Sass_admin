@@ -111,27 +111,15 @@
                     </div>
                 @endif
 
-                <!-- Quotas, Price & Domain -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100/80">
-                        <span class="text-emerald-700/80 block text-[11px] font-bold uppercase tracking-wider">Clients Capacity</span>
-                        <span class="font-extrabold text-emerald-800 text-xs mt-0.5 inline-flex items-center space-x-1">
-                            @if($agency->max_clients >= 99999)
-                                <i data-lucide="infinity" class="w-4 h-4 text-emerald-600"></i>
-                                <span>Unlimited</span>
-                            @else
-                                <i data-lucide="users" class="w-4 h-4 text-emerald-600"></i>
-                                <span>{{ number_format($agency->max_clients) }} Clients</span>
-                            @endif
-                        </span>
-                    </div>
+                <!-- Price & Domain -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div class="p-3 rounded-xl bg-violet-50/70 border border-violet-100/80">
                         <span class="text-violet-700/80 block text-[11px] font-bold uppercase tracking-wider">Agency Price</span>
                         <span class="font-extrabold text-violet-800 text-xs mt-0.5 inline-flex items-center space-x-1">
                             <i data-lucide="tag" class="w-3.5 h-3.5 text-violet-600"></i>
                             @php
                                 $gridCycle = strtolower((string) ($agency->subscription?->billing_cycle ?? 'monthly'));
-                                $gridSuffix = str_contains($gridCycle, 'year') ? 'yr' : ((str_contains($gridCycle, '6_month') || str_contains($gridCycle, 'half')) ? '6mo' : 'mo');
+                                $gridSuffix = $gridCycle === 'custom' ? 'custom' : (str_contains($gridCycle, 'year') ? 'yr' : ((str_contains($gridCycle, '6_month') || str_contains($gridCycle, 'half')) ? '6mo' : 'mo'));
                             @endphp
                             <span>{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription?->amount ?? 0) }}/{{ $gridSuffix }}</span>
                         </span>
@@ -226,7 +214,7 @@
                     <tr class="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                         <th class="py-3.5 px-4">Whitelabel Agency</th>
                         <th class="py-3.5 px-4">Owner & Contact</th>
-                        <th class="py-3.5 px-4">Plan & Capacity</th>
+                        <th class="py-3.5 px-4">Billing &amp; Plan</th>
                         <th class="py-3.5 px-4">Authorized SaaS Products</th>
                         <th class="py-3.5 px-4">Status</th>
                         <th class="py-3.5 px-4 text-right">Actions</th>
@@ -283,14 +271,15 @@
                                         <i data-lucide="tag" class="w-3.5 h-3.5 text-violet-600"></i>
                                         @php
                                             $listCycle = strtolower((string) ($agency->subscription?->billing_cycle ?? 'monthly'));
-                                            $listSuffix = str_contains($listCycle, 'year') ? 'yr' : ((str_contains($listCycle, '6_month') || str_contains($listCycle, 'half')) ? '6mo' : 'mo');
+                                            $listSuffix = $listCycle === 'custom' ? 'custom' : (str_contains($listCycle, 'year') ? 'yr' : ((str_contains($listCycle, '6_month') || str_contains($listCycle, 'half')) ? '6mo' : 'mo'));
                                         @endphp
                                         <span>{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription?->amount ?? 0) }}/{{ $listSuffix }}</span>
                                     </div>
-                                    <div class="text-slate-600 text-[11px] flex items-center gap-1">
-                                        <i data-lucide="users" class="w-3.5 h-3.5 text-emerald-600"></i>
-                                        <span>{{ $agency->max_clients >= 99999 ? 'Unlimited' : number_format($agency->max_clients) . ' Clients' }}</span>
-                                    </div>
+                                    @if($agency->subscription?->ends_at)
+                                        <div class="text-slate-500 text-[11px]">
+                                            Ends: {{ \Carbon\Carbon::parse($agency->subscription->ends_at)->format('d M, Y') }}
+                                        </div>
+                                    @endif
                                 </div>
                             </td>
 
@@ -461,22 +450,30 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Subscription Price (₹)</label>
                     <input type="number" name="price_monthly" placeholder="e.g. 2999" value="2999" step="1" min="0" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Billing Cycle</label>
-                    <select name="billing_cycle" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
+                    <select id="ca_billing_cycle" name="billing_cycle" onchange="toggleCustomDates('create', this.value)" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
                         <option value="monthly" selected>Per Month (1 Month)</option>
                         <option value="6_months">Half-Yearly (6 Months)</option>
                         <option value="yearly">Per Year (Yearly)</option>
+                        <option value="custom">Custom Dates</option>
                     </select>
                 </div>
+            </div>
+
+            <div id="createCustomDatesWrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200">
                 <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Max End-Clients</label>
-                    <input type="number" name="max_clients" placeholder="e.g. 100 or 999999" value="100" min="1" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-indigo-900 mb-1">Start Date</label>
+                    <input type="date" id="ca_starts_at" name="starts_at" value="{{ now()->format('Y-m-d') }}" class="w-full bg-white border border-indigo-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-indigo-900 mb-1">Expiry / End Date</label>
+                    <input type="date" id="ca_ends_at" name="ends_at" class="w-full bg-white border border-indigo-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:border-indigo-500">
                 </div>
             </div>
 
@@ -567,22 +564,30 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Subscription Price (₹)</label>
                     <input type="number" id="ea_price_monthly" name="price_monthly" placeholder="e.g. 2999" step="1" min="0" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
                 </div>
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Billing Cycle</label>
-                    <select id="ea_billing_cycle" name="billing_cycle" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
+                    <select id="ea_billing_cycle" name="billing_cycle" onchange="toggleCustomDates('edit', this.value)" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
                         <option value="monthly">Per Month (1 Month)</option>
                         <option value="6_months">Half-Yearly (6 Months)</option>
                         <option value="yearly">Per Year (Yearly)</option>
+                        <option value="custom">Custom Dates</option>
                     </select>
                 </div>
+            </div>
+
+            <div id="editCustomDatesWrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200">
                 <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Max End-Clients</label>
-                    <input type="number" id="ea_max_clients" name="max_clients" placeholder="e.g. 100 or 999999" min="1" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-indigo-500">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-indigo-900 mb-1">Start Date</label>
+                    <input type="date" id="ea_starts_at" name="starts_at" class="w-full bg-white border border-indigo-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-indigo-900 mb-1">Expiry / End Date</label>
+                    <input type="date" id="ea_ends_at" name="ends_at" class="w-full bg-white border border-indigo-200 rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:border-indigo-500">
                 </div>
             </div>
 
@@ -1008,6 +1013,19 @@
         document.getElementById('deleteAgencyModal').classList.add('hidden');
     }
 
+    function toggleCustomDates(mode, cycle) {
+        var wrap = document.getElementById(mode === 'create' ? 'createCustomDatesWrap' : 'editCustomDatesWrap');
+        var endInput = document.getElementById(mode === 'create' ? 'ca_ends_at' : 'ea_ends_at');
+        if (!wrap) return;
+        if (cycle === 'custom') {
+            wrap.classList.remove('hidden');
+            if (endInput) endInput.required = true;
+        } else {
+            wrap.classList.add('hidden');
+            if (endInput) endInput.required = false;
+        }
+    }
+
     function openEditAgencyModal(agency) {
         document.getElementById('editAgencyForm').action = "{{ url(env('ADMIN_LOGIN_SLUG', 'F7_AdMn-GaTeWaY_9x')) }}/agencies/" + agency.id;
         document.getElementById('ea_name').value = agency.name || '';
@@ -1017,10 +1035,11 @@
         document.getElementById('ea_phone').value = agency.phone || '';
         document.getElementById('ea_status').value = agency.status || 'active';
         document.getElementById('ea_custom_domain').value = agency.custom_domain || '';
-        document.getElementById('ea_max_clients').value = agency.max_clients || 100;
         document.getElementById('ea_price_monthly').value = (agency.subscription && agency.subscription.amount != null) ? agency.subscription.amount : 2999;
         var rawCycle = (agency.subscription && agency.subscription.billing_cycle) ? String(agency.subscription.billing_cycle).toLowerCase() : 'monthly';
-        if (rawCycle.indexOf('6_month') !== -1 || rawCycle.indexOf('half') !== -1) {
+        if (rawCycle === 'custom') {
+            rawCycle = 'custom';
+        } else if (rawCycle.indexOf('6_month') !== -1 || rawCycle.indexOf('half') !== -1) {
             rawCycle = '6_months';
         } else if (rawCycle.indexOf('year') !== -1) {
             rawCycle = 'yearly';
@@ -1028,6 +1047,9 @@
             rawCycle = 'monthly';
         }
         document.getElementById('ea_billing_cycle').value = rawCycle;
+        document.getElementById('ea_starts_at').value = (agency.subscription && agency.subscription.starts_at) ? String(agency.subscription.starts_at).slice(0, 10) : '';
+        document.getElementById('ea_ends_at').value = (agency.subscription && agency.subscription.ends_at) ? String(agency.subscription.ends_at).slice(0, 10) : '';
+        toggleCustomDates('edit', rawCycle);
         var hideAttrEl = document.getElementById('ea_hide_developer_attribution');
         if (hideAttrEl) {
             hideAttrEl.checked = (agency.hide_developer_attribution == 1 || agency.hide_developer_attribution === true);

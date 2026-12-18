@@ -27,7 +27,7 @@ class AgencyExpiryService
         $subscription = $agency->subscription ?? $agency->subscriptions()->latest('id')->first();
         $plan = $subscription ? $subscription->plan : null;
 
-        // 1. Resolve Billing Cycle (monthly / 1_month, 6_months, yearly)
+        // 1. Resolve Billing Cycle (monthly / 1_month, 6_months, yearly, custom)
         $rawCycle = strtolower(trim((string)($subscription->billing_cycle ?? 'monthly')));
         $planName = $plan ? $plan->name : 'White-Label Agency Plan';
 
@@ -35,7 +35,11 @@ class AgencyExpiryService
         $cycleLabel = '1 Month';
         $thresholdDays = 7; // Default rule: 1 month plan -> daily alert before 7 days
 
-        if (str_contains($rawCycle, 'year') || str_contains($rawCycle, 'annual') || str_contains($rawCycle, '12_month') || str_contains(strtolower($planName), 'yearly') || str_contains(strtolower($planName), 'annual')) {
+        if ($rawCycle === 'custom') {
+            $normalizedCycle = 'custom';
+            $cycleLabel = 'Custom';
+            $thresholdDays = 7;
+        } elseif (str_contains($rawCycle, 'year') || str_contains($rawCycle, 'annual') || str_contains($rawCycle, '12_month') || str_contains(strtolower($planName), 'yearly') || str_contains(strtolower($planName), 'annual')) {
             $normalizedCycle = 'yearly';
             $cycleLabel = 'Yearly';
             $thresholdDays = 30; // Rule: yearly -> daily alert before 1 month (30 days)
@@ -62,6 +66,20 @@ class AgencyExpiryService
                 $endsAt = (clone $startsAt)->addMonths(6);
             } else {
                 $endsAt = (clone $startsAt)->addMonth();
+            }
+        }
+
+        if ($normalizedCycle === 'custom') {
+            $customDays = max(1, (int) $startsAt->copy()->startOfDay()->diffInDays($endsAt->copy()->startOfDay(), false));
+            $cycleLabel = "Custom ({$customDays}d)";
+            if ($customDays >= 300) {
+                $thresholdDays = 30;
+            } elseif ($customDays >= 150) {
+                $thresholdDays = 15;
+            } elseif ($customDays >= 25) {
+                $thresholdDays = 7;
+            } else {
+                $thresholdDays = max(1, (int) floor($customDays / 3));
             }
         }
 
@@ -872,18 +890,25 @@ class AgencyExpiryService
     }
 
     /**
-     * Renew an agency's subscription from today (monthly, 6_months, yearly) and reactivate it.
+     * Renew an agency's subscription (monthly, 6_months, yearly, custom) and reactivate it.
      */
-    public function renewAgencySubscription(Agency $agency, ?string $billingCycle = null, ?float $amount = null): array
-    {
+    public function renewAgencySubscription(
+        Agency $agency,
+        ?string $billingCycle = null,
+        ?float $amount = null,
+        ?string $customStartsAt = null,
+        ?string $customEndsAt = null
+    ): array {
         $sub = $agency->subscription ?? $agency->subscriptions()->latest('id')->first();
         $cycle = strtolower(trim((string) ($billingCycle ?: ($sub->billing_cycle ?? 'monthly'))));
         if ($cycle === 'half_yearly') {
             $cycle = '6_months';
         }
 
-        $startsAt = now();
-        if (str_contains($cycle, 'year')) {
+        $startsAt = !empty($customStartsAt) ? Carbon::parse($customStartsAt)->startOfDay() : now();
+        if ($cycle === 'custom' && !empty($customEndsAt)) {
+            $endsAt = Carbon::parse($customEndsAt)->endOfDay();
+        } elseif (str_contains($cycle, 'year')) {
             $cycle = 'yearly';
             $endsAt = (clone $startsAt)->addYear();
         } elseif (str_contains($cycle, '6_month') || str_contains($cycle, 'half')) {

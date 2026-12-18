@@ -20,6 +20,7 @@ class Agency extends Model
         'phone',
         'logo',
         'logo_dark',
+        'footer_logo',
         'favicon',
         'custom_domain',
         'primary_color',

@@ -61,7 +61,7 @@
             </div>
 
             <!-- Expiry Countdown & Metrics -->
-            <div class="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-7 pt-6 border-t border-white/10">
+            <div class="relative grid grid-cols-1 sm:grid-cols-3 gap-4 mt-7 pt-6 border-t border-white/10">
                 <div class="bg-white/5 rounded-2xl p-4 border border-white/10">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Start Date</p>
                     <p class="text-sm font-bold text-white mt-1">
@@ -88,13 +88,6 @@
                         @else
                             {{ $daysRemaining }} day(s) left
                         @endif
-                    </p>
-                </div>
-
-                <div class="bg-white/5 rounded-2xl p-4 border border-white/10">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Client Limit</p>
-                    <p class="text-sm font-bold text-white mt-1">
-                        {{ ($agency->max_clients ?? $currentSubscription->plan->max_clients ?? 0) > 0 ? number_format((int) ($agency->max_clients ?? $currentSubscription->plan->max_clients)) . ' End-Clients' : 'Unlimited Clients' }}
                     </p>
                 </div>
             </div>

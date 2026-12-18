@@ -165,7 +165,6 @@
                             <th class="pb-3">Agency Name</th>
                             <th class="pb-3">Owner</th>
                             <th class="pb-3">Plan</th>
-                            <th class="pb-3">Clients</th>
                             <th class="pb-3">Revenue</th>
                             <th class="pb-3">Status</th>
                         </tr>
@@ -186,7 +185,6 @@
                                 </td>
                                 <td class="py-3.5 text-slate-600 font-medium">{{ $agency->owner_name }}</td>
                                 <td class="py-3.5 text-slate-500">{{ $agency->subscription->plan->name ?? 'Growth' }}</td>
-                                <td class="py-3.5 font-bold text-slate-900">{{ $agency->max_clients }}</td>
                                 <td class="py-3.5 font-bold text-emerald-600">{{ \App\Models\Setting::getCurrencySymbol() }}{{ number_format($agency->subscription->amount ?? 299, 0) }}</td>
                                 <td class="py-3.5">
                                     <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
@@ -196,7 +194,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="py-4 text-center text-slate-400">No agencies onboarded.</td>
+                                <td colspan="5" class="py-4 text-center text-slate-400">No agencies onboarded.</td>
                             </tr>
                         @endforelse
                     </tbody>

@@ -76,9 +76,11 @@ class AgencyController extends Controller
             'phone' => 'nullable|string|max:50',
             'custom_domain' => 'nullable|string|max:255',
             'primary_color' => 'nullable|string|max:20',
-            'max_clients' => 'required|integer|min:1',
+            'max_clients' => 'nullable|integer|min:1',
             'price_monthly' => 'nullable|numeric|min:0',
-            'billing_cycle' => 'nullable|in:monthly,6_months,half_yearly,yearly',
+            'billing_cycle' => 'nullable|in:monthly,6_months,half_yearly,yearly,custom',
+            'starts_at' => 'nullable|date',
+            'ends_at' => 'nullable|date|after_or_equal:starts_at|required_if:billing_cycle,custom',
             'products' => 'nullable|array',
             'products.*' => 'exists:products,id',
         ]);
@@ -98,7 +100,7 @@ class AgencyController extends Controller
             'primary_color' => $validated['primary_color'] ?? '#4f46e5',
             'secondary_color' => '#9333ea',
             'status' => 'active',
-            'max_clients' => $validated['max_clients'],
+            'max_clients' => $validated['max_clients'] ?? 999999,
             'max_products' => count($validated['products'] ?? []),
             'hero_title' => 'Grow, Manage & Automate Your Business — All in One Place',
             'hero_subtitle' => 'The most powerful SaaS platform for local businesses to get more customers, save time and grow faster.',
@@ -122,18 +124,24 @@ class AgencyController extends Controller
             'status' => 'active',
         ]);
 
-        // Assign subscription with custom price and billing cycle (monthly, 6_months, yearly)
+        // Assign subscription with custom price and billing cycle (monthly, 6_months, yearly, custom)
         $priceAmount = $validated['price_monthly'] ?? 2999;
         $billingCycle = $validated['billing_cycle'] ?? 'monthly';
         if ($billingCycle === 'half_yearly') {
             $billingCycle = '6_months';
         }
-        $startsAt = now();
-        $endsAt = match ($billingCycle) {
-            'yearly' => (clone $startsAt)->addYear(),
-            '6_months' => (clone $startsAt)->addMonths(6),
-            default => (clone $startsAt)->addMonth(),
-        };
+        $startsAt = !empty($validated['starts_at'])
+            ? \Carbon\Carbon::parse($validated['starts_at'])->startOfDay()
+            : now();
+        if ($billingCycle === 'custom' && !empty($validated['ends_at'])) {
+            $endsAt = \Carbon\Carbon::parse($validated['ends_at'])->endOfDay();
+        } else {
+            $endsAt = match ($billingCycle) {
+                'yearly' => (clone $startsAt)->addYear(),
+                '6_months' => (clone $startsAt)->addMonths(6),
+                default => (clone $startsAt)->addMonth(),
+            };
+        }
         $firstPlan = Plan::first();
         Subscription::create([
             'agency_id' => $agency->id,
@@ -229,9 +237,11 @@ class AgencyController extends Controller
             'custom_domain' => 'nullable|string|max:255',
             'primary_color' => 'nullable|string|max:20',
             'status' => 'required|in:active,pending,suspended',
-            'max_clients' => 'required|integer|min:1',
+            'max_clients' => 'nullable|integer|min:1',
             'price_monthly' => 'nullable|numeric|min:0',
-            'billing_cycle' => 'nullable|in:monthly,6_months,half_yearly,yearly',
+            'billing_cycle' => 'nullable|in:monthly,6_months,half_yearly,yearly,custom',
+            'starts_at' => 'nullable|date',
+            'ends_at' => 'nullable|date|after_or_equal:starts_at|required_if:billing_cycle,custom',
             'password' => 'nullable|string|min:6',
             'products' => 'nullable|array',
             'products.*' => 'exists:products,id',
@@ -252,6 +262,9 @@ class AgencyController extends Controller
         }
 
         $validated['hide_developer_attribution'] = $request->has('hide_developer_attribution') ? 1 : 0;
+        if (empty($validated['max_clients'])) {
+            $validated['max_clients'] = $agency->max_clients ?: 999999;
+        }
 
         $previousStatus = $agency->status;
         $agency->update($validated);
@@ -265,7 +278,7 @@ class AgencyController extends Controller
             }
         }
 
-        if (isset($validated['price_monthly']) || isset($validated['billing_cycle'])) {
+        if (isset($validated['price_monthly']) || isset($validated['billing_cycle']) || isset($validated['starts_at']) || isset($validated['ends_at'])) {
             $sub = $agency->subscription;
             $billingCycle = $validated['billing_cycle'] ?? ($sub->billing_cycle ?? 'monthly');
             if ($billingCycle === 'half_yearly') {
@@ -278,23 +291,40 @@ class AgencyController extends Controller
                     'amount' => $priceAmount,
                     'billing_cycle' => $billingCycle,
                 ];
-                if ($sub->billing_cycle !== $billingCycle || empty($sub->ends_at)) {
-                    $baseStart = $sub->starts_at ? $sub->starts_at->copy() : now();
+                if ($billingCycle === 'custom') {
+                    $baseStart = !empty($validated['starts_at'])
+                        ? \Carbon\Carbon::parse($validated['starts_at'])->startOfDay()
+                        : ($sub->starts_at ? $sub->starts_at->copy() : now()->startOfDay());
+                    $subUpdate['starts_at'] = $baseStart;
+                    if (!empty($validated['ends_at'])) {
+                        $subUpdate['ends_at'] = \Carbon\Carbon::parse($validated['ends_at'])->endOfDay();
+                    }
+                } elseif ($sub->billing_cycle !== $billingCycle || empty($sub->ends_at) || !empty($validated['starts_at'])) {
+                    $baseStart = !empty($validated['starts_at'])
+                        ? \Carbon\Carbon::parse($validated['starts_at'])->startOfDay()
+                        : ($sub->starts_at ? $sub->starts_at->copy() : now());
+                    $subUpdate['starts_at'] = $baseStart;
                     $subUpdate['ends_at'] = match ($billingCycle) {
-                        'yearly' => $baseStart->addYear(),
-                        '6_months' => $baseStart->addMonths(6),
-                        default => $baseStart->addMonth(),
+                        'yearly' => $baseStart->copy()->addYear(),
+                        '6_months' => $baseStart->copy()->addMonths(6),
+                        default => $baseStart->copy()->addMonth(),
                     };
                 }
                 $sub->update($subUpdate);
             } else {
                 $firstPlan = Plan::first();
-                $startsAt = now();
-                $endsAt = match ($billingCycle) {
-                    'yearly' => (clone $startsAt)->addYear(),
-                    '6_months' => (clone $startsAt)->addMonths(6),
-                    default => (clone $startsAt)->addMonth(),
-                };
+                $startsAt = !empty($validated['starts_at'])
+                    ? \Carbon\Carbon::parse($validated['starts_at'])->startOfDay()
+                    : now();
+                if ($billingCycle === 'custom' && !empty($validated['ends_at'])) {
+                    $endsAt = \Carbon\Carbon::parse($validated['ends_at'])->endOfDay();
+                } else {
+                    $endsAt = match ($billingCycle) {
+                        'yearly' => (clone $startsAt)->addYear(),
+                        '6_months' => (clone $startsAt)->addMonths(6),
+                        default => (clone $startsAt)->addMonth(),
+                    };
+                }
                 Subscription::create([
                     'agency_id' => $agency->id,
                     'plan_id' => $firstPlan?->id ?? 1,

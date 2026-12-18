@@ -290,6 +290,10 @@
                                                 <span class="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200">
                                                     <i data-lucide="calendar" class="w-3 h-3"></i> 6-Month Plan
                                                 </span>
+                                            @elseif($exp['billing_cycle'] === 'custom')
+                                                <span class="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-200">
+                                                    <i data-lucide="calendar-range" class="w-3 h-3"></i> {{ $exp['cycle_label'] }}
+                                                </span>
                                             @else
                                                 <span class="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200">
                                                     <i data-lucide="clock" class="w-3 h-3"></i> 1-Month Plan
@@ -844,11 +848,23 @@
 
         <div class="space-y-1.5">
             <label class="block text-xs font-bold text-slate-800">Billing Cycle</label>
-            <select id="renew-billing-cycle" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none">
+            <select id="renew-billing-cycle" onchange="toggleRenewCustomDates(this.value)" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none">
                 <option value="monthly">Monthly (1 Month)</option>
                 <option value="6_months">Half-Yearly (6 Months)</option>
                 <option value="yearly">Yearly (12 Months)</option>
+                <option value="custom">Custom Dates</option>
             </select>
+        </div>
+
+        <div id="renew-custom-dates" class="hidden grid grid-cols-2 gap-3 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+            <div>
+                <label class="block text-[11px] font-bold text-emerald-900 mb-1">Start Date</label>
+                <input type="date" id="renew-starts-at" value="{{ now()->format('Y-m-d') }}" class="w-full px-3 py-2 bg-white border border-emerald-200 rounded-lg text-xs text-slate-800">
+            </div>
+            <div>
+                <label class="block text-[11px] font-bold text-emerald-900 mb-1">Expiry Date</label>
+                <input type="date" id="renew-ends-at" class="w-full px-3 py-2 bg-white border border-emerald-200 rounded-lg text-xs text-slate-800">
+            </div>
         </div>
 
         <div class="space-y-1.5">
@@ -1192,12 +1208,23 @@ function releaseBillingHold(agencyId, agencyName) {
     .catch(err => alert('Network error: ' + err.message));
 }
 
+function toggleRenewCustomDates(cycle) {
+    const wrap = document.getElementById('renew-custom-dates');
+    if (!wrap) return;
+    if (cycle === 'custom') {
+        wrap.classList.remove('hidden');
+    } else {
+        wrap.classList.add('hidden');
+    }
+}
+
 // 9. Renew Subscription Modal & Action
 function openRenewModal(agencyId, agencyName, cycle, amount) {
     document.getElementById('renew-agency-id').value = agencyId;
     document.getElementById('renew-modal-title').textContent = 'Renew - ' + agencyName;
     document.getElementById('renew-billing-cycle').value = cycle || 'monthly';
     document.getElementById('renew-amount').value = amount || 2999;
+    toggleRenewCustomDates(cycle || 'monthly');
     document.getElementById('renew-modal').classList.remove('hidden');
     if (window.lucide) window.lucide.createIcons();
 }
@@ -1210,6 +1237,12 @@ function submitRenewSubscription() {
     const agencyId = document.getElementById('renew-agency-id').value;
     const cycle = document.getElementById('renew-billing-cycle').value;
     const amount = document.getElementById('renew-amount').value;
+    const startsAt = document.getElementById('renew-starts-at')?.value || null;
+    const endsAt = document.getElementById('renew-ends-at')?.value || null;
+    if (cycle === 'custom' && !endsAt) {
+        alert('Please select an Expiry Date for Custom Dates.');
+        return;
+    }
     const btn = document.getElementById('btn-submit-renew');
     btn.disabled = true;
 
@@ -1217,7 +1250,7 @@ function submitRenewSubscription() {
     fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-        body: JSON.stringify({ _token: csrfToken, billing_cycle: cycle, amount: amount })
+        body: JSON.stringify({ _token: csrfToken, billing_cycle: cycle, amount: amount, starts_at: startsAt, ends_at: endsAt })
     })
     .then(r => r.json())
     .then(data => {
